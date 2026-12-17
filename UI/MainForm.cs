@@ -54,9 +54,9 @@ namespace XboxImageExtractor.UI
         private ProgressBar pbDownload;
         private List<VimmGame> _allGames = new List<VimmGame>();
         private CancellationTokenSource _downloadCts;
-        private Task _downloadTask;               // running game download, awaited before closing
-        private CancellationTokenSource _unpackCts;
-        private Task _unpackTask;                 // running Extract & Load, awaited before closing
+        private Task? _downloadTask;              // running game download, awaited before closing
+        private CancellationTokenSource? _unpackCts;
+        private Task? _unpackTask;                // running Extract & Load, awaited before closing
         private bool _closeConfirmed;             // user already said "cancel and close"
         private bool _closeWaiting;               // waiting for jobs to stop before closing
         private bool _isDownloading = false;
@@ -841,14 +841,16 @@ namespace XboxImageExtractor.UI
             }
         }
 
-        // Snapshot of a removable drive taken when the list was built
-        private sealed record UsbDriveItem(string Name, string Label, long TotalSize, string Format, string SizeText, bool Ready)
+        // Snapshot of a removable drive taken when the list was built.
+        // Serial is the volume serial number (new after every format); null if it couldn't be read.
+        private sealed record UsbDriveItem(string Name, string Label, long TotalSize, string Format, string SizeText, bool Ready, uint? Serial = null)
         {
             public string Describe() => (string.IsNullOrEmpty(Label) ? Name : $"{Name} \"{Label}\"") + $" ({SizeText}, {Format})";
             public override string ToString() => Ready ? Describe() : $"{Name} (Not Ready)";
         }
 
-        private void RefreshUsbDrives()
+        // selectName: drive to select afterwards (e.g. "E:\"), if it is still listed
+        private void RefreshUsbDrives(string? selectName = null)
         {
             cbUsbDrives.Items.Clear();
             foreach (var drive in DriveInfo.GetDrives().Where(d => d.DriveType == DriveType.Removable))
@@ -856,7 +858,7 @@ namespace XboxImageExtractor.UI
                 try
                 {
                     if (drive.IsReady)
-                        cbUsbDrives.Items.Add(new UsbDriveItem(drive.Name, drive.VolumeLabel, drive.TotalSize, drive.DriveFormat, FormatBytes(drive.TotalSize), true));
+                        cbUsbDrives.Items.Add(new UsbDriveItem(drive.Name, drive.VolumeLabel, drive.TotalSize, drive.DriveFormat, FormatBytes(drive.TotalSize), true, DriveId.TryGetVolumeSerial(drive.Name)));
                     else
                         cbUsbDrives.Items.Add(new UsbDriveItem(drive.Name, "", 0, "", "", false));
                 }
@@ -865,17 +867,34 @@ namespace XboxImageExtractor.UI
                     cbUsbDrives.Items.Add(new UsbDriveItem(drive.Name, "", 0, "", "", false));
                 }
             }
-            if (cbUsbDrives.Items.Count > 0) cbUsbDrives.SelectedIndex = 0;
+            if (cbUsbDrives.Items.Count == 0) return;
+
+            int index = 0;
+            if (selectName != null)
+            {
+                for (int i = 0; i < cbUsbDrives.Items.Count; i++)
+                {
+                    if (cbUsbDrives.Items[i] is UsbDriveItem u && string.Equals(u.Name, selectName, StringComparison.OrdinalIgnoreCase))
+                    {
+                        index = i;
+                        break;
+                    }
+                }
+            }
+            cbUsbDrives.SelectedIndex = index;
         }
 
-        // True only if the drive is still the same removable stick that was listed
+        // True only if the drive is still the same removable stick that was listed.
+        // Compares the volume serial and size; the label is not used (format changes it, and blank labels match).
         private static bool IsSameUsbDrive(UsbDriveItem item, out DriveInfo drive)
         {
             drive = null;
             try
             {
+                if (item.Serial == null) return false;
                 var d = new DriveInfo(item.Name);
-                if (d.IsReady && d.DriveType == DriveType.Removable && d.VolumeLabel == item.Label && d.TotalSize == item.TotalSize)
+                if (d.IsReady && d.DriveType == DriveType.Removable && d.TotalSize == item.TotalSize
+                    && DriveId.TryGetVolumeSerial(item.Name) == item.Serial)
                 {
                     drive = d;
                     return true;
@@ -947,6 +966,9 @@ namespace XboxImageExtractor.UI
                             currentFileNameLabel.Text = "Idle";
                             return;
                         }
+
+                        // Formatting gave the stick a new serial and label: list it again so a retry matches
+                        RefreshUsbDrives(driveLetter);
                     }
                     else return;
                 }
