@@ -452,7 +452,7 @@ namespace XboxImageExtractor.UI
             pnlDownloadNotification.Controls.Add(downloadLayout);
 
             // Controls sit in a top bar; the list fills the rest, so nothing falls off the tab
-            var pnlGamesTop = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, WrapContents = true };
+            var pnlGamesTop = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = true };
             pnlGamesTop.Controls.Add(lblFilter);
             pnlGamesTop.Controls.Add(cbSystemFilter);
             pnlGamesTop.Controls.Add(lblSearch);
@@ -463,7 +463,7 @@ namespace XboxImageExtractor.UI
             lblGamesInfo = new Label { AutoSize = true, Margin = new Padding(3, 6, 3, 3), Text = EmptyGamesText };
             btnGamesRetry = new Button { Text = "Retry", AutoSize = true, Visible = false };
             btnGamesRetry.Click += (s, e) => _gamesRetryAction?.Invoke();
-            var pnlGamesInfo = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, WrapContents = false };
+            var pnlGamesInfo = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false };
             pnlGamesInfo.Controls.Add(lblGamesInfo);
             pnlGamesInfo.Controls.Add(btnGamesRetry);
             tabDownloader.Padding = new Padding(10);
@@ -1078,11 +1078,18 @@ namespace XboxImageExtractor.UI
         {
             var normal = rtb.Font;
             var heading = new Font(rtb.Font.FontFamily, 12f, FontStyle.Bold);
-            void Heading(string text) { rtb.SelectionFont = heading; rtb.AppendText(text + "\n"); rtb.SelectionFont = normal; }
-            void Text(string text) { rtb.SelectionFont = normal; rtb.AppendText(text + "\n"); }
+            void Add(string text, Font font)
+            {
+                int start = rtb.TextLength;
+                rtb.AppendText(text + "\n");
+                rtb.Select(start, text.Length);
+                rtb.SelectionFont = font;
+            }
+            void Heading(string text) => Add(text, heading);
+            void Text(string text) => Add(text, normal);
 
             Heading("What this does");
-            Text("Copies the BadUpdate files from the original author's GitHub page to a USB stick. The stick must be FAT32; if it isn't, the app offers to format it first and asks before it erases anything.\n");
+            Text("Copies the BadUpdate files from a release on the original author's GitHub page (the author of this app) to a USB stick. The stick must be FAT32; if it isn't, the app offers to format it first and asks before it erases anything.\n");
             Heading("On the console");
             Text("1. Plug the USB stick into the Xbox 360.");
             Text("2. Start Rock Band Blitz. The trial version works.");
