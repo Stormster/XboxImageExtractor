@@ -47,6 +47,8 @@ namespace XboxImageExtractor.Core
         private static readonly SemaphoreSlim _gate = new SemaphoreSlim(1, 1);
         private static long _lastStartTick = long.MinValue / 2;   // Environment.TickCount64 of the last request start
         private static long _slowDownUntilTick = long.MinValue / 2; // after a 429, nothing is sent before this time
+        private static readonly TimeSpan BlockedPause = TimeSpan.FromMinutes(10);
+        private static long _blockedUntilTick = long.MinValue / 2;  // after a human check, nothing is sent before this time
 
         /// <summary>
         /// The one way the app reads a vimm.net page. Waits its turn (cancellable), then sends the request.
@@ -58,6 +60,8 @@ namespace XboxImageExtractor.Core
             try
             {
                 long now = Environment.TickCount64;
+                if (now < _blockedUntilTick)
+                    throw new VimmBlockedException(); // remembered human check: no request sent
                 if (now < _slowDownUntilTick)
                     throw new VimmRateLimitedException(TimeSpan.FromMilliseconds(_slowDownUntilTick - now)); // no request sent
 
@@ -78,7 +82,10 @@ namespace XboxImageExtractor.Core
 
                 string body = await response.Content.ReadAsStringAsync(ct);
                 if (body.Contains("Checking if you are human", StringComparison.OrdinalIgnoreCase))
+                {
+                    _blockedUntilTick = Environment.TickCount64 + (long)BlockedPause.TotalMilliseconds;
                     throw new VimmBlockedException();
+                }
                 response.EnsureSuccessStatusCode();
                 return body;
             }
