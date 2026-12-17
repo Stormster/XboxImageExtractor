@@ -77,7 +77,7 @@ namespace XboxImageExtractor.Core
                 using (var archive = ArchiveFactory.OpenArchive(archiveStream))
                 {
                     var isoEntry = archive.Entries.FirstOrDefault(e =>
-                        !e.IsDirectory && e.Key.EndsWith(".iso", StringComparison.OrdinalIgnoreCase));
+                        !e.IsDirectory && e.Key?.EndsWith(".iso", StringComparison.OrdinalIgnoreCase) == true);
 
                     if (isoEntry == null)
                         throw new Exception("No .iso file found inside this archive!");
