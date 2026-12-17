@@ -174,13 +174,17 @@ namespace XboxImageExtractor.Core
         /// URL: https://vimm.net/vault/?p=list&system=Xbox360&section=A
         /// </summary>
         public static async Task<List<VimmGame>> FetchLetterAsync(string letter, string system, CancellationToken ct = default)
+            => (await FetchLetterWithDiscsAsync(letter, system, ct)).Games;
+
+        /// <summary>Same single request as FetchLetterAsync; DiscsAll also says whether that page's filter bar shows "Discs: All".</summary>
+        public static async Task<(List<VimmGame> Games, bool DiscsAll)> FetchLetterWithDiscsAsync(string letter, string system, CancellationToken ct = default)
         {
             try
             {
                 string section = letter == "#" ? "number" : letter;
                 string url = $"https://vimm.net/vault/?p=list&system={system}&section={section}";
                 string html = await GetHtmlAsync(url, ct);
-                return ParseRows(html, system);
+                return (ParseRows(html, system), ShowsAllDiscs(html));
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {

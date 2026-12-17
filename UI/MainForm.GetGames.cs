@@ -555,10 +555,15 @@ namespace XboxImageExtractor.UI
                                     // the options and the disc setting for the pages that follow
                                     var first = await VimmScraper.FetchFirstPageWithFiltersAsync(slug, options, ct);
                                     list.AddRange(first.Games);
-                                    discsApplied[slug] = first.DiscsAll;
+                                    discsApplied[slug] = !NeedsDiscConfirmation(slug) || first.DiscsAll;
                                 }
                                 else
-                                    list.AddRange(await VimmScraper.FetchLetterAsync(section, slug, ct));
+                                {
+                                    var next = await VimmScraper.FetchLetterWithDiscsAsync(section, slug, ct);
+                                    list.AddRange(next.Games);
+                                    // The system counts as "all discs" only if every loaded page confirmed it
+                                    if (NeedsDiscConfirmation(slug) && !next.DiscsAll) discsApplied[slug] = false;
+                                }
                                 slowDowns = 0;
                                 failedInARow = 0;
                                 break;
@@ -642,6 +647,8 @@ namespace XboxImageExtractor.UI
                 }
             }
         }
+
+        private static bool NeedsDiscConfirmation(string slug) => true;
 
         // "Continuing in N s..." while Vimm's slow-down time runs out; cancellable
         private async Task WaitOutSlowDownAsync(TimeSpan wait, CancellationToken ct)
