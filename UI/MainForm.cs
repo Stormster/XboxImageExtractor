@@ -39,6 +39,8 @@ namespace XboxImageExtractor.UI
         // Softmod Tab Components
         private ComboBox cbUsbDrives;
         private Button btnInstallSoftmod;
+        private Button btnRefreshUsb;
+        private Label lblNoUsb;
         
         // Game Downloader Tab Components
         private ListView lvGames;
@@ -244,40 +246,42 @@ namespace XboxImageExtractor.UI
             tabGod.Controls.Add(lblGodStatus);
 
             var tabSoftmod = new TabPage("Softmod USB");
-            var lblDrives = new Label { Text = "Select USB Drive:", Location = new Point(20, 20), AutoSize = true };
-            cbUsbDrives = new ComboBox { Location = new Point(20, 45), Width = 300, DropDownStyle = ComboBoxStyle.DropDownList };
+            var lblDrives = new Label { Text = "USB stick:", AutoSize = true };
+            cbUsbDrives = new ComboBox { Width = 310, DropDownStyle = ComboBoxStyle.DropDownList };
             cbUsbDrives.DropDown += (s, e) => RefreshUsbDrives();
+
+            lblNoUsb = new Label { Text = "No USB stick found. Plug one in and press Refresh.", AutoSize = true, MaximumSize = new Size(310, 0), ForeColor = SystemColors.GrayText, Visible = false };
+            btnRefreshUsb = new Button { Text = "Refresh", Width = 100, Height = 28 };
+            btnRefreshUsb.Click += (s, e) => RefreshUsbDrives((cbUsbDrives.SelectedItem as UsbDriveItem)?.Name);
             
-            btnInstallSoftmod = new Button { Text = "Create / Update USB Drive (Softmod)", Location = new Point(20, 80), Width = 300, Height = 45 };
+            btnInstallSoftmod = new Button { Text = "Copy BadUpdate to USB stick", Width = 310, Height = 45, Margin = new Padding(3, 12, 3, 3) };
             btnInstallSoftmod.Click += BtnInstallSoftmod_Click;
 
             var rtbInstructions = new RichTextBox
             {
-                Location = new Point(350, 20),
-                Size = new Size(600, 400),
+                Dock = DockStyle.Fill,
                 ReadOnly = true,
                 BackColor = Color.White,
-                Text = "INSTALLATION INSTRUCTIONS (RGH SOFTMOD) 🎮\n" +
-                       "--------------------------------------------------\n" +
-                       "1. Insert the USB drive into your Xbox 360 console.\n" +
-                       "2. Launch the game 'Rock Band Blitz' from your library.\n" +
-                       "3. Press (A) and wait for the 'running exploit' message.\n" +
-                       "4. A screen with yellow text will appear. Press (X) and then (Y) to save XexMenu system files.\n" +
-                       "5. Press the 'Back' button on your controller - the console will smoothly boot into Aurora Dashboard!\n\n\n" +
-                       "HOW TO ADD NEW GAMES FROM ISO TO YOUR LIBRARY 💿\n" +
-                       "--------------------------------------------------\n" +
-                       "1. Download a ready-to-play game in ISO format (e.g. from Vimm's Lair).\n" +
-                       "2. Open the game with our program, use the 'Xbox 360 Extractor' and extract it to this USB drive or directly to your PC Hard Drive.\n" +
-                       "3. Plug the USB drive back into your Xbox 360 console.\n" +
-                       "4. Launch 'FileManager' natively inside the Aurora overlay (Back button on dashboard desktop).\n" +
-                       "5. Locate the extracted game folder on 'Usb0' (USB Drive), select [Cut] operation on the folder, navigate to your internal hard drive ('Hdd1'), and use [Paste].\n" +
-                       "6. After transfer completes, go to Aurora settings: Press Start -> Settings -> Content -> Paths -> Click 'Scan'. The script will map the new folder path, download covers, and the game will appear directly on your dashboard next to the others!"
+                BorderStyle = BorderStyle.FixedSingle,
+                Font = new Font("Segoe UI", 10f),
+                Margin = new Padding(12, 3, 3, 3)
             };
+            AddInstructions(rtbInstructions);
 
-            tabSoftmod.Controls.Add(lblDrives);
-            tabSoftmod.Controls.Add(cbUsbDrives);
-            tabSoftmod.Controls.Add(btnInstallSoftmod);
-            tabSoftmod.Controls.Add(rtbInstructions);
+            // Drive picker on the left, the steps fill the rest
+            var softmodLeft = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false };
+            softmodLeft.Controls.Add(lblDrives);
+            softmodLeft.Controls.Add(cbUsbDrives);
+            softmodLeft.Controls.Add(lblNoUsb);
+            softmodLeft.Controls.Add(btnRefreshUsb);
+            softmodLeft.Controls.Add(btnInstallSoftmod);
+            var softmodLayout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Padding = new Padding(10) };
+            softmodLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 340));
+            softmodLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            softmodLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            softmodLayout.Controls.Add(softmodLeft, 0, 0);
+            softmodLayout.Controls.Add(rtbInstructions, 1, 0);
+            tabSoftmod.Controls.Add(softmodLayout);
 
             RefreshUsbDrives();
 
@@ -1016,6 +1020,8 @@ namespace XboxImageExtractor.UI
                     cbUsbDrives.Items.Add(new UsbDriveItem(drive.Name, "", 0, "", "", false));
                 }
             }
+            lblNoUsb.Visible = cbUsbDrives.Items.Count == 0;
+            btnInstallSoftmod.Enabled = cbUsbDrives.Items.Count > 0;
             if (cbUsbDrives.Items.Count == 0) return;
 
             int index = 0;
@@ -1031,6 +1037,29 @@ namespace XboxImageExtractor.UI
                 }
             }
             cbUsbDrives.SelectedIndex = index;
+        }
+
+        // Fills the Softmod USB tab's instructions: bold headings, plain numbered steps
+        private static void AddInstructions(RichTextBox rtb)
+        {
+            var normal = rtb.Font;
+            var heading = new Font(rtb.Font.FontFamily, 12f, FontStyle.Bold);
+            void Heading(string text) { rtb.SelectionFont = heading; rtb.AppendText(text + "\n"); rtb.SelectionFont = normal; }
+            void Text(string text) { rtb.SelectionFont = normal; rtb.AppendText(text + "\n"); }
+
+            Heading("What this does");
+            Text("Copies the BadUpdate files from the original author's GitHub page to a USB stick. The stick must be FAT32; if it isn't, the app offers to format it first and asks before it erases anything.\n");
+            Heading("On the console");
+            Text("1. Plug the USB stick into the Xbox 360.");
+            Text("2. Start Rock Band Blitz. The trial version works.");
+            Text("3. Wait for the exploit message, then follow the prompts on the screen.");
+            Text("4. The console then loads the homebrew dashboard.\n");
+            Text("BadUpdate doesn't stay installed: repeat these steps after each restart. It may take a few tries.\n");
+            Heading("Adding games later");
+            Text("1. Extract a game to the USB stick with this app: open the ISO on the Xbox 360 ISO tab, right-click the top folder and choose Extract.");
+            Text("2. Plug the stick into the console and, in the dashboard's file manager, copy the game folder to the console's hard drive.");
+            Text("3. Rescan the games in the dashboard so the new game shows up.");
+            rtb.Select(0, 0);
         }
 
         // True only if the drive is still the same removable stick that was listed.
@@ -1160,7 +1189,7 @@ namespace XboxImageExtractor.UI
             }
             finally
             {
-                if (!IsDisposed) btnInstallSoftmod.Enabled = true;
+                if (!IsDisposed) btnInstallSoftmod.Enabled = cbUsbDrives.Items.Count > 0;
                 EndBusy(true);
             }
         }
