@@ -242,7 +242,7 @@ async function main() {
     "| -------- | ------ |",
     ...rows.map(
       (r) =>
-        `| ${r.name} | [View on VirusTotal](${r.reportUrl}) ${r.pending ? "(analysis in progress)" : r.malicious > 0 ? `(${r.malicious}/${r.total} engines flagged)` : ""} |`,
+        `| ${r.name} | [View on VirusTotal](${r.reportUrl}) ${r.pending ? "(analysis in progress)" : `(${r.malicious}/${r.total} engines flagged)`} |`,
     ),
     "",
   ].join("\n");
