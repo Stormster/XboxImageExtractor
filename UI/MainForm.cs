@@ -422,42 +422,54 @@ namespace XboxImageExtractor.UI
         private Task<bool> LoadIsoAsync(string filePath) => LoadGameAsync(filePath);
         public Task<bool> LoadClassicIsoAsync(string filePath) => LoadGameAsync(filePath);
 
-        // Opens a game image (or a disc drive, \\.\D:) on the Game page; the game that was open is closed first.
-        // Returns true only if it was read and shown; on failure the error is already on screen.
+        // Opens a game image (or a disc drive, \\.\D:) on the Game page. The new file is read first;
+        // only if that works does it replace the game that was open. On failure the open game stays
+        // as it was and the error is shown. Returns true only if the new game is shown.
         // Callers check that no job is running; Unpack and open calls this while its own job counts as busy.
         private async Task<bool> LoadGameAsync(string filePath)
         {
+            GdfxArchive? archive = null; // ours until it becomes the open game
+            bool swapped = false;
+            string? previousStatus = currentFileNameLabel.Text;
             try
             {
-                CloseCurrentIso();
-                tabControl.SelectedTab = tabGame;
-
                 this.UseWaitCursor = true;
                 currentFileNameLabel.Text = "Reading the game...";
 
-                var archive = new GdfxArchive(filePath);
-                _currentArchive = archive;
+                archive = new GdfxArchive(filePath);
                 await archive.LoadAsync();
-                _currentIsClassic = await IsClassicGameAsync(archive);
-                _currentGameBytes = SumFileSizes(archive.RootDirectory);
-                if (!ReferenceEquals(_currentArchive, archive)) return false; // closed while reading
+                bool classic = await IsClassicGameAsync(archive);
+                long bytes = SumFileSizes(archive.RootDirectory);
+                if (IsDisposed) { archive.Dispose(); return false; } // the window closed meanwhile
+
+                // It opened: now close the old game and show the new one
+                CloseCurrentIso();
+                _currentArchive = archive;
+                archive = null;
+                swapped = true;
+                _currentIsClassic = classic;
+                _currentGameBytes = bytes;
+                tabControl.SelectedTab = tabGame;
 
                 ShowGameLoaded(true);
-                PopulateTree(archive.RootDirectory); // selects the top folder, so its files show at once
+                PopulateTree(_currentArchive.RootDirectory); // selects the top folder, so its files show at once
                 UpdateImageMenus();
 
                 string displayName = filePath.StartsWith(@"\\.\") ? filePath.Substring(4) + " (disc drive)" : Path.GetFileName(filePath);
                 this.Text = $"{displayName} - Xbox Image Extractor";
                 currentFileNameLabel.Text = "";
                 AddRecentFile(filePath);
-                if (!_currentIsClassic) _ = ReadGameIdsAsync(archive);
+                if (!_currentIsClassic) _ = ReadGameIdsAsync(_currentArchive);
                 return true;
             }
             catch (Exception ex)
             {
+                archive?.Dispose(); // the new file only; the open game is untouched
+                if (IsDisposed) return false;
+                if (swapped) CloseCurrentIso(); // failed while showing it: don't leave half a game on screen
+                else currentFileNameLabel.Text = previousStatus ?? "";
                 bool isDrive = filePath.StartsWith(@"\\.\");
                 ShowError(isDrive ? "Couldn't read the disc." : "Couldn't open the game.", ex, "Open Game");
-                CloseCurrentIso();
                 return false;
             }
             finally
