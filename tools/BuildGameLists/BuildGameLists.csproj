@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Regenerates the lists the app ships in Data\. Not part of the app build.
+       Usage: dotnet run, project tools\BuildGameLists -c Release (output folder as the argument)
+       It loads every section of the three systems from Vimm's Lair (about 100 pages, roughly 7 minutes at 4 s a page). -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\XboxImageExtractor.csproj" />
+  </ItemGroup>
+
+</Project>

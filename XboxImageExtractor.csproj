@@ -12,6 +12,12 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Remove="tools\**" />
+    <EmbeddedResource Remove="tools\**" />
+    <None Remove="tools\**" />
+  </ItemGroup>
+
+  <ItemGroup>
     <EmbeddedResource Include="app.ico" LogicalName="AppIcon.ico" />
     <EmbeddedResource Include="Data\vimm-Xbox360.json" LogicalName="Bundled.vimm-Xbox360.json" />
     <EmbeddedResource Include="Data\vimm-Xbox.json" LogicalName="Bundled.vimm-Xbox.json" />
