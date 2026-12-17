@@ -33,7 +33,7 @@ namespace XboxImageExtractor.UI
                 var list = JsonSerializer.Deserialize<SavedGameList>(File.ReadAllText(PathFor(slug)));
                 if (list == null || list.System != slug || list.Games == null) return null;
                 list.Games = list.Games
-                    .Where(g => g != null && Regex.IsMatch(g.Id ?? "", @"^\d{1,9}$") && !string.IsNullOrWhiteSpace(g.Title) && g.System == slug)
+                    .Where(g => g != null && Regex.IsMatch(g.Id ?? "", @"\A[0-9]{1,9}\z") && !string.IsNullOrWhiteSpace(g.Title) && g.System == slug)
                     .ToList();
                 foreach (var g in list.Games) g.Regions ??= new List<string>();
                 return list.Games.Count > 0 ? list : null;

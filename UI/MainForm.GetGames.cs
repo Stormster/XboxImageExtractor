@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Drawing;
 using System.Linq;
 using System.Net.Http;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
@@ -185,8 +186,11 @@ namespace XboxImageExtractor.UI
         }
 
         // Opens a vimm.net page in the user's default browser
+        private static readonly Regex VimmVaultUrl = new Regex(@"\Ahttps://vimm\.net/vault/(?:[0-9]{1,9})?\z", RegexOptions.Compiled);
+
         private void OpenInBrowser(string url)
         {
+            if (!VimmVaultUrl.IsMatch(url)) return; // only ever https://vimm.net/vault/ or a game page with ASCII digits
             try
             {
                 Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });

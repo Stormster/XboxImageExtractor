@@ -156,7 +156,7 @@ namespace XboxImageExtractor.Core
 
         private static readonly Regex RowRegex = new Regex(@"<tr(?:\s[^>]*)?>(.*?)</tr>", RegexOptions.IgnoreCase | RegexOptions.Singleline | RegexOptions.Compiled);
         private static readonly Regex CellRegex = new Regex(@"<td(?:\s[^>]*)?>(.*?)</td>", RegexOptions.IgnoreCase | RegexOptions.Singleline | RegexOptions.Compiled);
-        private static readonly Regex LinkRegex = new Regex(@"<a\b[^>]*\bhref\s*=\s*[""']/vault/(\d+)[""'][^>]*>(.*?)</a>", RegexOptions.IgnoreCase | RegexOptions.Singleline | RegexOptions.Compiled);
+        private static readonly Regex LinkRegex = new Regex(@"<a\b[^>]*\bhref\s*=\s*[""']/vault/([0-9]{1,9})[""'][^>]*>(.*?)</a>", RegexOptions.IgnoreCase | RegexOptions.Singleline | RegexOptions.Compiled);
         private static readonly Regex ImgRegex = new Regex(@"<img\b[^>]*>", RegexOptions.IgnoreCase | RegexOptions.Compiled);
         private static readonly Regex TitleAttrRegex = new Regex(@"\btitle\s*=\s*[""']([^""']*)[""']", RegexOptions.IgnoreCase | RegexOptions.Compiled);
         private static readonly Regex TagRegex = new Regex("<.*?>", RegexOptions.Singleline | RegexOptions.Compiled);
