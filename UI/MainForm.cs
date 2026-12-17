@@ -24,6 +24,8 @@ namespace XboxImageExtractor.UI
         private TreeView treeView;
         private ListView listView;
         private TabControl tabControl;
+        private TabPage tab360;
+        private TabPage tabClassic;
         private ColumnHeader colName;
         private ColumnHeader colSize;
         private ColumnHeader colAttr;
@@ -185,10 +187,10 @@ namespace XboxImageExtractor.UI
 
             // Tabs creation
             tabControl = new TabControl { Dock = DockStyle.Fill };
-            var tab360 = new TabPage("Xbox 360 (XGD2/XGD3)");
+            tab360 = new TabPage("Xbox 360 (XGD2/XGD3)");
             tab360.Controls.Add(splitContainer);
             
-            var tabClassic = new TabPage("Classic Xbox (XISO)");
+            tabClassic = new TabPage("Classic Xbox (XISO)");
             
             splitContainerClassic = new SplitContainer { Dock = DockStyle.Fill, SplitterDistance = 300, Visible = false };
             treeViewClassic = new TreeView { Dock = DockStyle.Fill, HideSelection = false, ContextMenuStrip = itemContextMenu };
@@ -1249,8 +1251,8 @@ namespace XboxImageExtractor.UI
 
         private async void BurnMenuItem_Click(object sender, EventArgs e)
         {
-            GdfxEntry targetEntry = GetSelectedEntry();
-            if (targetEntry == null) return;
+            var (targetEntry, archive) = GetSelection();
+            if (targetEntry == null || archive == null) return;
             
             if (!targetEntry.IsDirectory)
             {
@@ -1268,7 +1270,7 @@ namespace XboxImageExtractor.UI
             {
                 Directory.CreateDirectory(tempPath);
                 
-                string srcPath = tabControl.SelectedTab.Text.Contains("Classic") ? _currentClassicArchive?.ImagePath : _currentArchive?.ImagePath;
+                string srcPath = archive.ImagePath;
                 int skipped = 0;
                 await ExecuteActionWithProgressAsync(
                     targetEntry, tempPath, "Buffering files before burning...", async (extractor, entry, dest, prog) => {
@@ -1305,8 +1307,8 @@ namespace XboxImageExtractor.UI
 
         private async void ExtractMenuItem_Click(object sender, EventArgs e)
         {
-            GdfxEntry targetEntry = GetSelectedEntry();
-            if (targetEntry == null) return;
+            var (targetEntry, archive) = GetSelection();
+            if (targetEntry == null || archive == null) return;
 
             using (var fbd = new FolderBrowserDialog())
             {
@@ -1318,13 +1320,14 @@ namespace XboxImageExtractor.UI
                     try
                     {
                         var timer = Stopwatch.StartNew();
-                        string srcPath = tabControl.SelectedTab.Text.Contains("Classic") ? _currentClassicArchive?.ImagePath : _currentArchive?.ImagePath;
+                        string srcPath = archive.ImagePath;
                         string destinationFolder = fbd.SelectedPath;
 
                         // Add wrapping folder if user simply selects a root drive letter (e.g. D:\)
                         if (Path.GetPathRoot(destinationFolder) == destinationFolder)
                         {
-                            string gameName = srcPath != null ? Path.GetFileNameWithoutExtension(srcPath) : "XboxGame";
+                            string gameName = Path.GetFileNameWithoutExtension(srcPath);
+                            if (string.IsNullOrEmpty(gameName)) gameName = "XboxGame";
                             destinationFolder = Path.Combine(destinationFolder, gameName);
                             Directory.CreateDirectory(destinationFolder); // Ensure the wrapping folder is created on the pendrive
                         }
@@ -1355,22 +1358,23 @@ namespace XboxImageExtractor.UI
             }
         }
 
-        private GdfxEntry GetSelectedEntry()
+        // The entry picked in the visible ISO tab and the archive it belongs to; (null, null) if nothing is picked.
+        // Each tab works on its own: the Classic tab needs no Xbox 360 ISO and the other way round.
+        private (GdfxEntry? Entry, GdfxArchive? Archive) GetSelection()
         {
-            if (_currentArchive == null) return null;
-            if (listView.Focused && listView.SelectedItems.Count > 0)
-                return (GdfxEntry)listView.SelectedItems[0].Tag;
-                
-            if (treeView.Focused && treeView.SelectedNode != null)
-                return (GdfxEntry)treeView.SelectedNode.Tag;
+            bool classic = tabControl.SelectedTab == tabClassic;
+            if (!classic && tabControl.SelectedTab != tab360) return (null, null);
 
-            if (listViewClassic.Focused && listViewClassic.SelectedItems.Count > 0)
-                return (GdfxEntry)listViewClassic.SelectedItems[0].Tag;
-                
-            if (treeViewClassic.Focused && treeViewClassic.SelectedNode != null)
-                return (GdfxEntry)treeViewClassic.SelectedNode.Tag;
+            var archive = classic ? _currentClassicArchive : _currentArchive;
+            if (archive == null) return (null, null);
+            var list = classic ? listViewClassic : listView;
+            var tree = classic ? treeViewClassic : treeView;
 
-            return null;
+            if (list.Focused && list.SelectedItems.Count > 0)
+                return ((GdfxEntry)list.SelectedItems[0].Tag, archive);
+            if (tree.Focused && tree.SelectedNode?.Tag != null)
+                return ((GdfxEntry)tree.SelectedNode.Tag, archive);
+            return (null, null);
         }
 
         private async Task ExecuteActionWithProgressAsync(GdfxEntry entry, string dest, string statusInit, Func<GdfxExtractor, GdfxEntry, string, IProgress<ExtractionProgress>, Task> action)
