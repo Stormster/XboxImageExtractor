@@ -20,7 +20,8 @@ namespace XboxImageExtractor.Core
 
     public static class GameDownloader
     {
-        public static bool IsPaused { get; set; } = false;
+        private static volatile bool _isPaused = false; // Set from the UI thread, polled by the download loop
+        public static bool IsPaused { get => _isPaused; set => _isPaused = value; }
         private static readonly HttpClient _httpClient = new HttpClient();
 
         static GameDownloader()
@@ -36,7 +37,8 @@ namespace XboxImageExtractor.Core
             CancellationToken ct = default)
         {
             var prog = new DownloadProgress { FileName = $"{game.Title}.7z" };
-            
+            string? partPath = null;
+
             try
             {
                 // Step 1: Navigate to vault page to find the actual download link/mediaId
@@ -76,18 +78,31 @@ namespace XboxImageExtractor.Core
                         long? totalBytes = response.Content.Headers.ContentLength;
                         prog.TotalBytes = totalBytes ?? 0;
 
-                        // Determine filename from Content-Disposition or fallback
-                        string fileName = prog.FileName;
-                        if (response.Content.Headers.ContentDisposition?.FileName != null)
+                        // Determine filename from Content-Disposition or fallback.
+                        // Server name is untrusted: keep only a plain file name inside destinationFolder.
+                        string fileName = string.Empty;
+                        string destPath = string.Empty;
+                        string? headerName = response.Content.Headers.ContentDisposition?.FileName;
+                        if (headerName != null)
                         {
-                            fileName = response.Content.Headers.ContentDisposition.FileName.Trim('"');
+                            fileName = SafePath.SanitizeFileName(Path.GetFileName(headerName.Trim().Trim('"')));
+                        }
+                        if (!SafePath.TryCombine(destinationFolder, fileName, out destPath))
+                        {
+                            fileName = SafePath.SanitizeFileName(game.Title) + ".7z";
+                            if (!SafePath.TryCombine(destinationFolder, fileName, out destPath))
+                            {
+                                fileName = "download.7z";
+                                destPath = Path.Combine(destinationFolder, fileName);
+                            }
                         }
                         prog.FileName = fileName;
 
-                        string destPath = Path.Combine(destinationFolder, fileName);
+                        // Write to .part and rename only once the whole file has arrived
+                        partPath = destPath + ".part";
 
                         using (var contentStream = await response.Content.ReadAsStreamAsync(ct))
-                        using (var fs = new FileStream(destPath, FileMode.Create, FileAccess.Write, FileShare.None))
+                        using (var fs = new FileStream(partPath, FileMode.Create, FileAccess.Write, FileShare.None))
                         {
                             var buffer = new byte[65536]; // 64KB chunks
                             int bytesRead;
@@ -109,26 +124,44 @@ namespace XboxImageExtractor.Core
                             }
                         }
 
-                        prog.IsComplete = true;
-                        progress.Report(prog);
+                        if (totalBytes.HasValue && prog.DownloadedBytes != totalBytes.Value)
+                            throw new IOException($"Download incomplete: received {prog.DownloadedBytes} of {totalBytes.Value} bytes.");
+
+                        File.Move(partPath, destPath, overwrite: true);
+                        partPath = null;
 
                         // Register in tracker
                         MyDownloadsManager.RegisterDownload(destPath);
+
+                        prog.IsComplete = true;
+                        progress.Report(prog);
                     }
                 }
             }
             catch (OperationCanceledException)
             {
+                DeletePartFile(partPath);
                 prog.HasError = true;
                 prog.ErrorMessage = "Download was cancelled.";
                 progress.Report(prog);
             }
             catch (Exception ex)
             {
+                DeletePartFile(partPath);
                 prog.HasError = true;
                 prog.ErrorMessage = ex.Message;
                 progress.Report(prog);
             }
+        }
+
+        private static void DeletePartFile(string? partPath)
+        {
+            try
+            {
+                if (partPath != null && File.Exists(partPath))
+                    File.Delete(partPath);
+            }
+            catch { } // ignore cleanup fails
         }
 
         private static (string MediaId, string DownloadUrl) ExtractDownloadInfo(string html)
