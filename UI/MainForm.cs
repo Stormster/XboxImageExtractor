@@ -28,6 +28,8 @@ namespace XboxImageExtractor.UI
         private TabPage tabClassic;
         private readonly Dictionary<ListView, ColumnHeader[]> _techColumns = new(); // Attributes and Absolute Offset, shown on request
         private ToolStripMenuItem techColumnsMenuItem;
+        private readonly Dictionary<ListView, ListViewSorter> _sorters = new();
+        private ListViewSorter _gamesSorter;
         
         // Classic Xbox Tab Components
         private SplitContainer splitContainerClassic;
@@ -338,6 +340,7 @@ namespace XboxImageExtractor.UI
                         lvGames.Items.Add(item);
                     }
                     lvGames.EndUpdate();
+                    _gamesSorter.Apply();
                     SetGamesInfo(results.Count > 0 ? $"Found {results.Count} results for '{query}'." : $"No games found for '{query}'.");
                 }
                 catch (Exception ex)
@@ -379,6 +382,10 @@ namespace XboxImageExtractor.UI
             lvGames.Columns.Add("Title", 500);
             lvGames.Columns.Add("System", 120);
             lvGames.Columns.Add("Vimm ID", 100);
+            _gamesSorter = new ListViewSorter(lvGames, (item, col) =>
+                col == 2 && long.TryParse(item.SubItems[2].Text, out long id) ? id : item.SubItems[col].Text);
+            // Double-click starts the download, with the same checks as the button
+            lvGames.MouseDoubleClick += (s, e) => { if (lvGames.GetItemAt(e.X, e.Y) != null) BtnDownloadGame_Click(s, e); };
             lvGames.SelectedIndexChanged += (s, e) => { btnDownloadGame.Enabled = lvGames.SelectedItems.Count > 0 && !_isDownloading; };
             
             // Download notification panel (Chrome-style dropdown menu)
@@ -492,9 +499,30 @@ namespace XboxImageExtractor.UI
                 Text = "Extract & Load ISO",
                 UseColumnTextForButtonValue = true,
                 FillWeight = 15,
-                MinimumWidth = 130
+                MinimumWidth = 130,
+                SortMode = DataGridViewColumnSortMode.NotSortable
             };
             dgvDownloads.Columns.Add(btnCol);
+
+            // Header click sorts; size and date compare as numbers, not as text
+            dgvDownloads.SortCompare += (s, e) =>
+            {
+                if (e.Column.Name == "colDate")
+                {
+                    var a = dgvDownloads.Rows[e.RowIndex1].Tag as XboxImageExtractor.Core.DownloadedGameInfo;
+                    var b = dgvDownloads.Rows[e.RowIndex2].Tag as XboxImageExtractor.Core.DownloadedGameInfo;
+                    if (a == null || b == null) return;
+                    e.SortResult = DateTime.Compare(a.DateModified, b.DateModified);
+                    e.Handled = true;
+                }
+                else if (e.Column.Name == "colSize")
+                {
+                    long a = dgvDownloads.Rows[e.RowIndex1].Cells["colSize"].Tag as long? ?? 0;
+                    long b = dgvDownloads.Rows[e.RowIndex2].Cells["colSize"].Tag as long? ?? 0;
+                    e.SortResult = a.CompareTo(b);
+                    e.Handled = true;
+                }
+            };
 
             var pbExtract = new ProgressBar { Dock = DockStyle.Fill, Height = 18, Visible = false };
             var lblExtractStatus = new Label { Dock = DockStyle.Fill, AutoSize = true, ForeColor = SystemColors.GrayText, Text = "" };
@@ -524,7 +552,13 @@ namespace XboxImageExtractor.UI
                 {
                     int idx = dgvDownloads.Rows.Add(g.FileName, g.FileSize, g.DateModified.ToString("g"));
                     dgvDownloads.Rows[idx].Tag = g;
+                    long length = 0;
+                    try { length = new FileInfo(g.FullPath).Length; } catch (IOException) { }
+                    dgvDownloads.Rows[idx].Cells["colSize"].Tag = length; // for sorting by size
                 }
+                // Keep the sort the user picked
+                if (dgvDownloads.SortedColumn != null)
+                    dgvDownloads.Sort(dgvDownloads.SortedColumn, dgvDownloads.SortOrder == SortOrder.Descending ? System.ComponentModel.ListSortDirection.Descending : System.ComponentModel.ListSortDirection.Ascending);
             };
 
             dgvDownloads.CellContentClick += async (s, e) =>
@@ -1293,6 +1327,7 @@ namespace XboxImageExtractor.UI
                 }
             }
             lvGames.EndUpdate();
+            _gamesSorter.Apply();
 
             // Nothing to show: say what to do (not while a fetch is writing its own progress)
             if (lvGames.Items.Count == 0 && _browseCts == null)
@@ -1459,6 +1494,19 @@ namespace XboxImageExtractor.UI
                 new ColumnHeader { Text = "Absolute Offset", Width = 130 }
             };
             lv.ItemActivate += (s, e) => OpenFolderFromList(lv);
+            // Header click sorts: folders first by name, sizes and offsets as numbers
+            _sorters[lv] = new ListViewSorter(lv, (item, col) =>
+            {
+                if (item.Tag is not GdfxEntry entry) return item.Text;
+                return col switch
+                {
+                    0 => (entry.IsDirectory ? "0" : "1") + entry.Name.ToLowerInvariant(),
+                    1 => entry.IsDirectory ? -1L : entry.Size,
+                    3 => (long)entry.Attributes,
+                    4 => entry.AbsoluteOffset,
+                    _ => item.SubItems[col].Text
+                };
+            });
         }
 
         private void SetTechnicalColumns(bool show)
@@ -1497,7 +1545,7 @@ namespace XboxImageExtractor.UI
         }
 
         // One row per entry: Name, Size, Type, then the technical columns
-        private static void FillIsoList(ListView lv, GdfxEntry directory)
+        private void FillIsoList(ListView lv, GdfxEntry directory)
         {
             lv.Items.Clear();
             lv.BeginUpdate();
@@ -1515,6 +1563,7 @@ namespace XboxImageExtractor.UI
                 lv.Items.Add(item);
             }
             lv.EndUpdate();
+            _sorters[lv].Apply(); // keep the sort the user picked
         }
 
         private string RootNameDisplay()
