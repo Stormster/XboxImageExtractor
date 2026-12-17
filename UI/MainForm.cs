@@ -26,10 +26,8 @@ namespace XboxImageExtractor.UI
         private TabControl tabControl;
         private TabPage tab360;
         private TabPage tabClassic;
-        private ColumnHeader colName;
-        private ColumnHeader colSize;
-        private ColumnHeader colAttr;
-        private ColumnHeader colSector;
+        private readonly Dictionary<ListView, ColumnHeader[]> _techColumns = new(); // Attributes and Absolute Offset, shown on request
+        private ToolStripMenuItem techColumnsMenuItem;
         
         // Classic Xbox Tab Components
         private SplitContainer splitContainerClassic;
@@ -145,13 +143,19 @@ namespace XboxImageExtractor.UI
             burnMenuItem = new ToolStripMenuItem("Burn Folder to CD/DVD (RGH format)...");
             itemContextMenu.Items.Add(extractMenuItem);
             itemContextMenu.Items.Add(burnMenuItem);
+            techColumnsMenuItem = new ToolStripMenuItem("Show technical columns") { CheckOnClick = true };
+            techColumnsMenuItem.CheckedChanged += (s, e) => SetTechnicalColumns(techColumnsMenuItem.Checked);
+            itemContextMenu.Items.Add(new ToolStripSeparator());
+            itemContextMenu.Items.Add(techColumnsMenuItem);
 
             // Split Container
             splitContainer = new SplitContainer
             {
                 Dock = DockStyle.Fill,
-                SplitterDistance = 300
+                FixedPanel = FixedPanel.Panel1 // the tree keeps its width, the file list takes the rest
             };
+            // The control has no real size yet: set the tree width once the window is shown
+            this.Shown += (s, e) => SetTreeWidth(splitContainer);
 
             // Tree View
             treeView = new TreeView
@@ -170,12 +174,7 @@ namespace XboxImageExtractor.UI
                 ContextMenuStrip = itemContextMenu
             };
 
-            colName = new ColumnHeader { Text = "Name", Width = 250 };
-            colSize = new ColumnHeader { Text = "File Size", Width = 100 };
-            colAttr = new ColumnHeader { Text = "Attributes", Width = 80 };
-            colSector = new ColumnHeader { Text = "Absolute Offset", Width = 150 };
-
-            listView.Columns.AddRange(new ColumnHeader[] { colName, colSize, colAttr, colSector });
+            ConfigureIsoList(listView);
 
             splitContainer.Panel1.Controls.Add(treeView);
             splitContainer.Panel2.Controls.Add(listView);
@@ -221,16 +220,11 @@ namespace XboxImageExtractor.UI
             
             tabClassic = new TabPage("Classic Xbox (XISO)");
             
-            splitContainerClassic = new SplitContainer { Dock = DockStyle.Fill, SplitterDistance = 300, Visible = false };
+            splitContainerClassic = new SplitContainer { Dock = DockStyle.Fill, FixedPanel = FixedPanel.Panel1, Visible = false };
             treeViewClassic = new TreeView { Dock = DockStyle.Fill, HideSelection = false, ContextMenuStrip = itemContextMenu };
             listViewClassic = new ListView { Dock = DockStyle.Fill, View = View.Details, FullRowSelect = true, GridLines = true, ContextMenuStrip = itemContextMenu };
             
-            listViewClassic.Columns.AddRange(new ColumnHeader[] { 
-                new ColumnHeader { Text = "Name", Width = 250 }, 
-                new ColumnHeader { Text = "File Size", Width = 100 }, 
-                new ColumnHeader { Text = "Attributes", Width = 80 }, 
-                new ColumnHeader { Text = "Absolute Offset", Width = 150 } 
-            });
+            ConfigureIsoList(listViewClassic);
             
             splitContainerClassic.Panel1.Controls.Add(treeViewClassic);
             splitContainerClassic.Panel2.Controls.Add(listViewClassic);
@@ -926,6 +920,8 @@ namespace XboxImageExtractor.UI
                 
                 btnLoadClassicIso.Visible = false;
                 splitContainerClassic.Visible = true;
+                SetTreeWidth(splitContainerClassic); // now it has its real size
+                treeViewClassic.SelectedNode = rootNode; // show the top folder's files right away
                 currentFileNameLabel.Text = "Idle";
                 UpdateImageMenus();
                 return true;
@@ -1374,6 +1370,83 @@ namespace XboxImageExtractor.UI
             
             treeView.Nodes.Add(rootNode);
             rootNode.Expand();
+            treeView.SelectedNode = rootNode; // show the top folder's files right away
+        }
+
+        // Tree on the left at a fixed width; skipped if the control is too small to hold it
+        private static void SetTreeWidth(SplitContainer sc)
+        {
+            if (sc.Width > 480) sc.SplitterDistance = 280;
+        }
+
+        // Name, Size and Type are always shown; Attributes and Absolute Offset only with "Show technical columns"
+        private void ConfigureIsoList(ListView lv)
+        {
+            lv.Columns.Add("Name", 260);
+            lv.Columns.Add("Size", 90, HorizontalAlignment.Right);
+            lv.Columns.Add("Type", 90);
+            _techColumns[lv] = new[]
+            {
+                new ColumnHeader { Text = "Attributes", Width = 80 },
+                new ColumnHeader { Text = "Absolute Offset", Width = 130 }
+            };
+            lv.ItemActivate += (s, e) => OpenFolderFromList(lv);
+        }
+
+        private void SetTechnicalColumns(bool show)
+        {
+            foreach (var (lv, cols) in _techColumns)
+            {
+                foreach (var c in cols)
+                {
+                    if (show && !lv.Columns.Contains(c)) lv.Columns.Add(c);
+                    else if (!show && lv.Columns.Contains(c)) lv.Columns.Remove(c);
+                }
+            }
+        }
+
+        // Double-click on a folder in a file list opens it in the tree next to it
+        private void OpenFolderFromList(ListView lv)
+        {
+            var tree = lv == listViewClassic ? treeViewClassic : treeView;
+            if (lv.SelectedItems.Count == 0 || tree.SelectedNode == null) return;
+            if (lv.SelectedItems[0].Tag is not GdfxEntry entry || !entry.IsDirectory) return;
+            if (entry.Name == ".") return;
+            if (entry.Name == "..")
+            {
+                if (tree.SelectedNode.Parent != null) tree.SelectedNode = tree.SelectedNode.Parent;
+                return;
+            }
+            foreach (TreeNode child in tree.SelectedNode.Nodes)
+            {
+                if (ReferenceEquals(child.Tag, entry))
+                {
+                    tree.SelectedNode.Expand();
+                    tree.SelectedNode = child;
+                    return;
+                }
+            }
+        }
+
+        // One row per entry: Name, Size, Type, then the technical columns
+        private static void FillIsoList(ListView lv, GdfxEntry directory)
+        {
+            lv.Items.Clear();
+            lv.BeginUpdate();
+            foreach (var child in directory.Children)
+            {
+                string type = child.IsDirectory ? "Folder"
+                    : Path.GetExtension(child.Name) is { Length: > 1 } ext ? ext.Substring(1).ToUpperInvariant() : "File";
+                var item = new ListViewItem(child.Name);
+                item.SubItems.Add(child.IsDirectory ? "" : FormatBytes(child.Size));
+                item.SubItems.Add(type);
+                item.SubItems.Add("0x" + child.Attributes.ToString("X2"));
+                item.SubItems.Add("0x" + child.AbsoluteOffset.ToString("X8"));
+                item.Tag = child;
+                if (child.IsDirectory) item.Font = new Font(item.Font, FontStyle.Bold);
+                lv.Items.Add(item);
+            }
+            lv.EndUpdate();
         }
 
         private string RootNameDisplay()
@@ -1404,29 +1477,7 @@ namespace XboxImageExtractor.UI
             PopulateListView(entry);
         }
 
-        private void PopulateListView(GdfxEntry directory)
-        {
-            listView.Items.Clear();
-            listView.BeginUpdate();
-            
-            foreach (var child in directory.Children)
-            {
-                var item = new ListViewItem(child.Name);
-                item.SubItems.Add(child.IsDirectory ? "" : FormatBytes(child.Size));
-                item.SubItems.Add("0x" + child.Attributes.ToString("X2"));
-                item.SubItems.Add("0x" + child.AbsoluteOffset.ToString("X8"));
-                item.Tag = child;
-                
-                if (child.IsDirectory)
-                {
-                    item.Font = new Font(item.Font, FontStyle.Bold);
-                }
-                
-                listView.Items.Add(item);
-            }
-            
-            listView.EndUpdate();
-        }
+        private void PopulateListView(GdfxEntry directory) => FillIsoList(listView, directory);
 
         private void TreeViewClassic_AfterSelect(object sender, TreeViewEventArgs e)
         {
@@ -1434,23 +1485,7 @@ namespace XboxImageExtractor.UI
             PopulateListViewClassic((GdfxEntry)e.Node.Tag);
         }
 
-        private void PopulateListViewClassic(GdfxEntry directory)
-        {
-            listViewClassic.Items.Clear();
-            listViewClassic.BeginUpdate();
-            
-            foreach (var child in directory.Children)
-            {
-                var item = new ListViewItem(child.Name);
-                item.SubItems.Add(child.IsDirectory ? "" : FormatBytes(child.Size));
-                item.SubItems.Add("0x" + child.Attributes.ToString("X2"));
-                item.SubItems.Add("0x" + child.AbsoluteOffset.ToString("X8"));
-                item.Tag = child;
-                if (child.IsDirectory) item.Font = new Font(item.Font, FontStyle.Bold);
-                listViewClassic.Items.Add(item);
-            }
-            listViewClassic.EndUpdate();
-        }
+        private void PopulateListViewClassic(GdfxEntry directory) => FillIsoList(listViewClassic, directory);
 
         private async void BurnMenuItem_Click(object sender, EventArgs e)
         {
@@ -1829,7 +1864,7 @@ namespace XboxImageExtractor.UI
             }
         }
 
-        private string FormatBytes(long bytes)
+        private static string FormatBytes(long bytes)
         {
             string[] suf = { "B", "KB", "MB", "GB", "TB", "PB", "EB" }; 
             if (bytes == 0) return "0 B";
