@@ -1455,7 +1455,7 @@ namespace XboxImageExtractor.UI
                     // Wait for the download / Extract & Load to delete their partial files, then close.
                     // A plain ISO extract has no cancellation yet (coming in a later batch), so it is not
                     // waited for: the window closes and the file being written is left partly written.
-                    var running = new[] { _downloadTask, _unpackTask }.Where(t => t != null && !t.IsCompleted).ToArray();
+                    var running = new[] { _downloadTask, _unpackTask }.OfType<Task>().Where(t => !t.IsCompleted).ToArray();
                     if (running.Length > 0)
                     {
                         e.Cancel = true;
