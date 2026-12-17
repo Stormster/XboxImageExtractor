@@ -1768,7 +1768,8 @@ namespace XboxImageExtractor.UI
                         if (Path.GetPathRoot(destinationFolder) == destinationFolder)
                         {
                             // Xbox FATX allows 42 characters at most, so the folder name is shortened
-                            string gameName = FatxFolderName(srcPath.StartsWith(@"\\.\") ? "" : Path.GetFileNameWithoutExtension(srcPath));
+                            string gameName = UniqueFatxFolder(destinationFolder,
+                                FatxFolderName(srcPath.StartsWith(@"\\.\") ? "" : Path.GetFileNameWithoutExtension(srcPath)));
                             destinationFolder = Path.Combine(destinationFolder, gameName);
                             Directory.CreateDirectory(destinationFolder); // Ensure the wrapping folder is created on the pendrive
                         }
@@ -1820,9 +1821,48 @@ namespace XboxImageExtractor.UI
             foreach (char c in name)
                 if (char.IsAsciiLetterOrDigit(c) || allowed.Contains(c)) sb.Append(c);
             string result = sb.ToString().Trim();
-            if (result.Length > 42) result = result.Substring(0, 42);
+            if (result.Length > 42)
+            {
+                // Keep a trailing "(Disc N)" / "(Disc N of M)" and cut the base name instead, so discs stay apart
+                var disc = System.Text.RegularExpressions.Regex.Match(result,
+                    @"\s*\((?:disc|disk|cd)\s*\d+(?:\s*of\s*\d+)?\)$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                if (disc.Success && disc.Value.Trim().Length < 40)
+                {
+                    string suffix = " " + disc.Value.Trim();
+                    string baseName = result.Substring(0, disc.Index).TrimEnd();
+                    baseName = baseName.Substring(0, Math.Min(baseName.Length, 42 - suffix.Length)).TrimEnd();
+                    result = (baseName + suffix).Trim();
+                }
+                else
+                    result = result.Substring(0, 42);
+            }
             result = result.TrimEnd(' ', '.'); // Windows can't make folders that end in a space or dot
             return result.Length == 0 ? "Game" : result;
+        }
+
+        // A folder name under root that won't mix with another game: the name itself if the folder is
+        // absent or empty, else "Name (2)", "Name (3)"... (still at most 42 long)
+        private static string UniqueFatxFolder(string root, string name)
+        {
+            for (int n = 1; n < 1000; n++)
+            {
+                string candidate = name;
+                if (n > 1)
+                {
+                    // "(2)" goes before a trailing "(Disc N)", which stays whole; only the base name is cut
+                    var disc = System.Text.RegularExpressions.Regex.Match(name,
+                        @"\s*\((?:disc|disk|cd)\s*\d+(?:\s*of\s*\d+)?\)$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                    string tail = disc.Success ? " " + disc.Value.Trim() : "";
+                    string baseName = disc.Success ? name.Substring(0, disc.Index) : name;
+                    string tag = $" ({n})";
+                    baseName = baseName.Substring(0, Math.Min(baseName.Length, 42 - tag.Length - tail.Length)).TrimEnd(' ', '.');
+                    candidate = baseName + tag + tail;
+                }
+                string path = Path.Combine(root, candidate);
+                if (File.Exists(path)) continue;
+                if (!Directory.Exists(path) || !Directory.EnumerateFileSystemEntries(path).Any()) return candidate;
+            }
+            return name;
         }
 
         private static long MaxFileSize(GdfxEntry entry)
