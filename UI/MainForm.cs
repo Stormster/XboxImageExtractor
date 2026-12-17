@@ -88,6 +88,7 @@ namespace XboxImageExtractor.UI
         private ToolStripMenuItem burnMenuItem;
 
         private GdfxArchive _currentArchive;
+        private bool _openingImage; // an ISO is being opened (File > Open or drop)
         private readonly AppSettings _settings = AppSettings.Load();
 
         public MainForm()
@@ -374,7 +375,7 @@ namespace XboxImageExtractor.UI
             // Download notification panel (Chrome-style dropdown menu)
             pnlDownloadNotification = new Panel 
             { 
-                Height = 100,
+                Height = 130,
                 Dock = DockStyle.Bottom, // sits above the status bar, outside the tab control, so it stays usable while the tabs are locked
                 BackColor = Color.FromArgb(240, 240, 240),
                 BorderStyle = BorderStyle.FixedSingle,
@@ -392,6 +393,7 @@ namespace XboxImageExtractor.UI
             {
                 ForeColor = Color.Black,
                 Dock = DockStyle.Fill,
+                AutoEllipsis = true, // a long title must not push the size line out
                 Text = "No active downloads."
             };
             pbDownload = new ProgressBar
@@ -679,18 +681,23 @@ namespace XboxImageExtractor.UI
         // (the same test My Downloads uses). Used by File > Open and by drag and drop.
         private async Task OpenIsoFileAsync(string path)
         {
-            if (_busyCount > 0 || _closeWaiting || _closeConfirmed) return;
-            bool classic = await Task.Run(() => IsClassicIso(path));
-            if (classic)
+            if (_openingImage || _busyCount > 0 || _closeWaiting || _closeConfirmed) return;
+            _openingImage = true;
+            try
             {
-                tabControl.SelectedTab = tabClassic;
-                await LoadClassicIsoAsync(path);
+                bool classic = await Task.Run(() => IsClassicIso(path));
+                if (classic)
+                {
+                    tabControl.SelectedTab = tabClassic;
+                    await LoadClassicIsoAsync(path);
+                }
+                else
+                {
+                    tabControl.SelectedTab = tab360;
+                    await LoadIsoAsync(path);
+                }
             }
-            else
-            {
-                tabControl.SelectedTab = tab360;
-                await LoadIsoAsync(path);
-            }
+            finally { _openingImage = false; }
         }
 
         private static bool IsClassicIso(string path)
@@ -718,7 +725,7 @@ namespace XboxImageExtractor.UI
 
         private string? DroppedIso(DragEventArgs e)
         {
-            if (_busyCount > 0 || _closeWaiting || _closeConfirmed) return null; // window is locked
+            if (_openingImage || _busyCount > 0 || _closeWaiting || _closeConfirmed) return null; // window is locked or busy opening
             if (e.Data?.GetData(DataFormats.FileDrop) is not string[] files) return null;
             return files.FirstOrDefault(f => f.EndsWith(".iso", StringComparison.OrdinalIgnoreCase));
         }
@@ -1242,9 +1249,9 @@ namespace XboxImageExtractor.UI
             finally
             {
                 _isDownloading = false;
-                btnDownloadGame.Enabled = lvGames.SelectedItems.Count > 0;
                 if (!IsDisposed)
                 {
+                    btnDownloadGame.Enabled = lvGames.SelectedItems.Count > 0;
                     btnPauseDownload.Enabled = false;
                     btnCancelDownload.Enabled = false;
                     GameDownloader.IsPaused = false;
@@ -1636,6 +1643,7 @@ namespace XboxImageExtractor.UI
             if (IsDisposed) return;
             if (enable && _busyCount > 0) return; // another long job is still running
             if (enable && (_closeWaiting || _closeConfirmed)) return; // the window is about to close
+            if (!enable && _isDownloading) pnlDownloadNotification.Visible = true; // keep Pause/Cancel reachable
             menuStrip.Enabled = enable;
             tabControl.Enabled = enable;
             treeView.Enabled = enable;
