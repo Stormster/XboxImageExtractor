@@ -165,14 +165,14 @@ namespace XboxImageExtractor.UI
             tabControl = new PageHost { Dock = DockStyle.Fill };
             tabSoftmod = new TabPage("Softmod USB");
             var lblDrives = new Label { Text = "USB stick:", AutoSize = true };
-            cbUsbDrives = new ComboBox { Width = 310, DropDownStyle = ComboBoxStyle.DropDownList };
+            cbUsbDrives = new ComboBox { Width = Dp(310), DropDownStyle = ComboBoxStyle.DropDownList };
             cbUsbDrives.DropDown += (s, e) => RefreshUsbDrives();
 
-            lblNoUsb = new Label { Text = "No USB stick found. Plug one in and press Refresh.", AutoSize = true, MaximumSize = new Size(310, 0), ForeColor = SystemColors.GrayText, Visible = false };
-            btnRefreshUsb = new FlatButton("Refresh") { Width = 100, Height = 30 };
+            lblNoUsb = new Label { Text = "No USB stick found. Plug one in and press Refresh.", AutoSize = true, MaximumSize = new Size(Dp(310), 0), ForeColor = SystemColors.GrayText, Visible = false };
+            btnRefreshUsb = new FlatButton("Refresh") { Width = Dp(100), Height = Dp(30) };
             btnRefreshUsb.Click += (s, e) => RefreshUsbDrives((cbUsbDrives.SelectedItem as UsbDriveItem)?.Name);
             
-            btnInstallSoftmod = new FlatButton("Copy softmod files to USB stick", primary: true) { Width = 310, Height = 40, Margin = new Padding(3, 12, 3, 3) };
+            btnInstallSoftmod = new FlatButton("Copy softmod files to USB stick", primary: true) { Width = Dp(310), Height = Dp(40), Margin = new Padding(3, 12, 3, 3) };
             btnInstallSoftmod.Click += BtnInstallSoftmod_Click;
 
             var rtbInstructions = new RichTextBox
@@ -196,7 +196,7 @@ namespace XboxImageExtractor.UI
             softmodLeft.Controls.Add(btnRefreshUsb);
             softmodLeft.Controls.Add(btnInstallSoftmod);
             var softmodLayout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Padding = new Padding(20, 18, 20, 16) };
-            softmodLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 340));
+            softmodLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, Dp(340))); // grows with the buttons at higher scaling
             softmodLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             softmodLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             softmodLayout.Controls.Add(softmodLeft, 0, 0);
