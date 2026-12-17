@@ -142,7 +142,7 @@ namespace XboxImageExtractor.UI
             // Context Menu
             itemContextMenu = new ContextMenuStrip();
             extractMenuItem = new ToolStripMenuItem("Extract...");
-            burnMenuItem = new ToolStripMenuItem("Burn Folder to CD/DVD (RGH format)...");
+            burnMenuItem = new ToolStripMenuItem("Burn Folder to CD/DVD...");
             itemContextMenu.Items.Add(extractMenuItem);
             itemContextMenu.Items.Add(burnMenuItem);
             techColumnsMenuItem = new ToolStripMenuItem("Show technical columns") { CheckOnClick = true };
@@ -214,10 +214,10 @@ namespace XboxImageExtractor.UI
 
             // Tabs creation
             tabControl = new TabControl { Dock = DockStyle.Fill };
-            tab360 = new TabPage("Xbox 360 (XGD2/XGD3)");
+            tab360 = new TabPage("Xbox 360 ISO");
             tab360.Controls.Add(splitContainer);
             
-            tabClassic = new TabPage("Classic Xbox (XISO)");
+            tabClassic = new TabPage("Original Xbox ISO");
             
             splitContainerClassic = new SplitContainer { Dock = DockStyle.Fill, FixedPanel = FixedPanel.Panel1, Visible = false };
             treeViewClassic = new TreeView { Dock = DockStyle.Fill, HideSelection = false, ContextMenuStrip = itemContextMenu };
@@ -228,21 +228,21 @@ namespace XboxImageExtractor.UI
             splitContainerClassic.Panel1.Controls.Add(treeViewClassic);
             splitContainerClassic.Panel2.Controls.Add(listViewClassic);
             
-            btnLoadClassicIso = new Button { Text = "Load Original Xbox ISO (XISO)...", Width = 250, Height = 50 };
+            btnLoadClassicIso = new Button { Text = "Open an Original Xbox ISO...", Width = 250, Height = 50 };
             btnLoadClassicIso.Location = new Point(350, 250);
             btnLoadClassicIso.Click += BtnLoadClassicIso_Click;
             
             tabClassic.Controls.Add(btnLoadClassicIso);
             tabClassic.Controls.Add(splitContainerClassic);
 
-            var tabGod = new TabPage("Games On Demand (ISO2GOD)");
-            var btnGodTest = new Button { Text = "Load ISO and extract Title ID from default.xex...", Width = 300, Height = 50, Location = new Point(20, 20) };
+            var tabGod = new TabPage("Title ID");
+            var btnGodTest = new Button { Text = "Open an Xbox 360 ISO to read its Title ID...", Width = 300, Height = 50, Location = new Point(20, 20) };
             btnGodTest.Click += BtnGodTest_Click;
-            var lblGodStatus = new Label { Name = "lblGodStatus", Text = "Pick an Xbox 360 ISO to read its Title ID and Media ID.\nConverting to Games on Demand format isn't supported yet.", AutoSize = true, Location = new Point(20, 80) };
+            var lblGodStatus = new Label { Name = "lblGodStatus", Text = "Open an Xbox 360 ISO to see its Title ID and Media ID.\nConverting to Games on Demand format isn't supported yet.", AutoSize = true, Location = new Point(20, 80) };
             tabGod.Controls.Add(btnGodTest);
             tabGod.Controls.Add(lblGodStatus);
 
-            var tabSoftmod = new TabPage("Create USB Softmod (RGH)");
+            var tabSoftmod = new TabPage("Softmod USB");
             var lblDrives = new Label { Text = "Select USB Drive:", Location = new Point(20, 20), AutoSize = true };
             cbUsbDrives = new ComboBox { Location = new Point(20, 45), Width = 300, DropDownStyle = ComboBoxStyle.DropDownList };
             cbUsbDrives.DropDown += (s, e) => RefreshUsbDrives();
@@ -281,7 +281,7 @@ namespace XboxImageExtractor.UI
             RefreshUsbDrives();
 
             // === TAB 5: GAME DOWNLOADER ===
-            var tabDownloader = new TabPage("Game Downloader");
+            var tabDownloader = new TabPage("Get Games");
             
             var lblFilter = new Label { Text = "System:", Location = new Point(20, 18), AutoSize = true };
             cbSystemFilter = new ComboBox { Location = new Point(80, 15), Width = 120, DropDownStyle = ComboBoxStyle.DropDownList };
@@ -378,7 +378,7 @@ namespace XboxImageExtractor.UI
             };
             lvGames.Columns.Add("Title", 500);
             lvGames.Columns.Add("System", 120);
-            lvGames.Columns.Add("Vault ID", 100);
+            lvGames.Columns.Add("Vimm ID", 100);
             lvGames.SelectedIndexChanged += (s, e) => { btnDownloadGame.Enabled = lvGames.SelectedItems.Count > 0 && !_isDownloading; };
             
             // Download notification panel (Chrome-style dropdown menu)
@@ -587,8 +587,8 @@ namespace XboxImageExtractor.UI
                         // Success only if the ISO really loaded (a failed load already showed its error)
                         if (loaded)
                             MessageBox.Show(
-                                "ISO extracted and loaded!\n\nNow select the root directory (e.g. your USB drive letter) in Extract to copy all game files to your pendrive.",
-                                "Ready for Export", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                                "The game is ready.\n\nSelect the top folder in the list, then right-click it and choose Extract to copy the files to your USB stick.",
+                                "Ready to Extract", MessageBoxButtons.OK, MessageBoxIcon.Information);
                     }
                 }
                 catch (OperationCanceledException)
@@ -867,7 +867,7 @@ namespace XboxImageExtractor.UI
                 CloseCurrentIso();
                 
                 this.UseWaitCursor = true;
-                currentFileNameLabel.Text = "Parsing structure...";
+                currentFileNameLabel.Text = "Reading the ISO...";
                 
                 _currentArchive = new GdfxArchive(filePath);
                 await _currentArchive.LoadAsync();
@@ -901,7 +901,7 @@ namespace XboxImageExtractor.UI
                 if (_currentClassicArchive != null) _currentClassicArchive.Dispose();
                 
                 this.UseWaitCursor = true;
-                currentFileNameLabel.Text = "Parsing Classic structure...";
+                currentFileNameLabel.Text = "Reading the ISO...";
                 
                 _currentClassicArchive = new GdfxArchive(filePath);
                 await _currentClassicArchive.LoadAsync();
@@ -961,7 +961,7 @@ namespace XboxImageExtractor.UI
                     try
                     {
                         var lbl = (Label)tabControl.TabPages[2].Controls["lblGodStatus"];
-                        lbl.Text = "Scanning ISO structure for default.xex...";
+                        lbl.Text = "Reading the game's files...";
                         this.UseWaitCursor = true;
 
                         using (var tempArchive = new GdfxArchive(ofd.FileName))
@@ -971,11 +971,11 @@ namespace XboxImageExtractor.UI
                             
                             if (defaultXexNode == null) 
                             {
-                                lbl.Text = "Error: default.xex file could not be found in the root directory.";
+                                lbl.Text = "This ISO has no default.xex in its top folder, so there is no Title ID to read.";
                                 return;
                             }
 
-                            lbl.Text = $"Found default.xex ({(defaultXexNode.Size / 1024 / 1024)} MB). Reading its header...";
+                            lbl.Text = "Reading the game's header...";
 
                             // Only the header is read, not the whole file
                             XexInfo xexInfo;
@@ -1104,7 +1104,7 @@ namespace XboxImageExtractor.UI
                     {
                         if (!IsAdministrator())
                         {
-                            MessageBox.Show("Administrator privileges are required to format system drives directly via this application. Please restart as Administrator.", "Access Denied", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                            MessageBox.Show("Formatting needs Administrator rights. Close the app and start it again as Administrator.", "Access Denied", MessageBoxButtons.OK, MessageBoxIcon.Error);
                             return;
                         }
 
@@ -1148,7 +1148,7 @@ namespace XboxImageExtractor.UI
                 try
                 {
                     await SoftmodInstaller.DownloadAndInstallAsync(driveLetter, installProgress);
-                    MessageBox.Show($"RGH Softmod injection completed successfully on drive {driveLetter}!\nYou may safely remove the USB device.", "Mod Completed", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    MessageBox.Show($"Softmod files copied.\nThe files are on drive {driveLetter}. You can safely remove the USB stick.", "Softmod Ready", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 }
                 catch (Exception ex)
                 {
@@ -1564,7 +1564,7 @@ namespace XboxImageExtractor.UI
                 // Can't read the free space (e.g. a network temp folder): go on, the copy will fail clearly if it is full
             }
 
-            var confirm = MessageBox.Show($"The system will first extract the contents ('{targetEntry.Name}') to a temporary folder (~{FormatBytes(needed)}), and then burn the game to a blank Xbox 360 disc in {recorder.DisplayName}.\n\nDo you want to continue and take control of the CD/DVD drive?", "Burn to Disc", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+            var confirm = MessageBox.Show($"The files of '{targetEntry.Name}' will first be copied to a temporary folder (about {FormatBytes(needed)}), then burned to a blank disc in {recorder.DisplayName}.\n\nContinue?", "Burn to Disc", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
             if (confirm != DialogResult.Yes) return;
             
             bool cancelled = false;
@@ -1576,7 +1576,7 @@ namespace XboxImageExtractor.UI
                 string srcPath = archive.ImagePath;
                 int skipped = 0;
                 await ExecuteActionWithProgressAsync(
-                    targetEntry, tempPath, "Buffering files before burning...", async (extractor, entry, dest, prog, ct) => {
+                    targetEntry, tempPath, "Preparing the files...", async (extractor, entry, dest, prog, ct) => {
                         skipped = (await extractor.ExtractAsync(srcPath, entry, dest, prog, ct)).SkippedFiles;
                     }
                 );
@@ -1588,11 +1588,11 @@ namespace XboxImageExtractor.UI
                     return;
                 }
 
-                currentFileNameLabel.Text = "Initializing IMAPI2 module...";
+                currentFileNameLabel.Text = "Preparing the burner...";
                 var burnProgress = new Progress<string>(s => { if (!IsDisposed) currentFileNameLabel.Text = s; });
                 await DiscBurner.BurnFolderToDiscAsync(tempPath, burnProgress, recorder.Id);
                 
-                MessageBox.Show("Success! The game was successfully burned to an optical disc in a format intended for RGH.", "Burn Completed!", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                MessageBox.Show("The game was burned to the disc.", "Burn Complete", MessageBoxButtons.OK, MessageBoxIcon.Information);
 
             }
             catch (DiscBurnerException ex)
@@ -1688,7 +1688,7 @@ namespace XboxImageExtractor.UI
 
                         int skipped = 0;
                         await ExecuteActionWithProgressAsync(
-                            targetEntry, destinationFolder, "Extracting in background (Asynchronous)...", async (extractor, entry, dest, prog, ct) => {
+                            targetEntry, destinationFolder, "Copying files...", async (extractor, entry, dest, prog, ct) => {
                                 skipped = (await extractor.ExtractAsync(srcPath, entry, dest, prog, ct)).SkippedFiles;
                             }
                         );
@@ -1744,7 +1744,7 @@ namespace XboxImageExtractor.UI
             var progressIndicator = new Progress<ExtractionProgress>(p => 
             {
                 if (IsDisposed) return;
-                currentFileNameLabel.Text = $"Streaming bytes: {FormatBytes(p.OverallExtractedBytes)} of {FormatBytes(p.OverallTotalBytes)} | Extracted {p.ExtractedFiles} / {p.TotalFiles} files";
+                currentFileNameLabel.Text = $"Copying files: {FormatBytes(p.OverallExtractedBytes)} of {FormatBytes(p.OverallTotalBytes)} ({p.ExtractedFiles} of {p.TotalFiles} files)";
                 
                 int filePct = p.CurrentFileTotalBytes > 0 ? (int)((double)p.CurrentFileExtractedBytes / p.CurrentFileTotalBytes * 100) : 100;
                 currentFileProgress.Value = Math.Clamp(filePct, 0, 100);
