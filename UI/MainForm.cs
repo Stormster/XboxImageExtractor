@@ -239,7 +239,7 @@ namespace XboxImageExtractor.UI
             var tabGod = new TabPage("Games On Demand (ISO2GOD)");
             var btnGodTest = new Button { Text = "Load ISO and extract Title ID from default.xex...", Width = 300, Height = 50, Location = new Point(20, 20) };
             btnGodTest.Click += BtnGodTest_Click;
-            var lblGodStatus = new Label { Name = "lblGodStatus", Text = "1. XEX Parser: Ready\n2. STFS/CON Generator: Awaiting cryptography implementation.", AutoSize = true, Location = new Point(20, 80) };
+            var lblGodStatus = new Label { Name = "lblGodStatus", Text = "Pick an Xbox 360 ISO to read its Title ID and Media ID.\nConverting to Games on Demand format isn't supported yet.", AutoSize = true, Location = new Point(20, 80) };
             tabGod.Controls.Add(btnGodTest);
             tabGod.Controls.Add(lblGodStatus);
 
@@ -946,17 +946,13 @@ namespace XboxImageExtractor.UI
                                 return;
                             }
 
-                            lbl.Text = $"Found default.xex ({(defaultXexNode.Size / 1024 / 1024)} MB). Copying to RAM for virtual parsing...";
-                            
-                            byte[] buffer = new byte[defaultXexNode.Size];
-                            using (var fs = new FileStream(ofd.FileName, FileMode.Open, FileAccess.Read, FileShare.Read))
-                            {
-                                fs.Position = defaultXexNode.AbsoluteOffset;
-                                await fs.ReadAsync(buffer, 0, (int)defaultXexNode.Size);
-                            }
+                            lbl.Text = $"Found default.xex ({(defaultXexNode.Size / 1024 / 1024)} MB). Reading its header...";
 
-                            var xexInfo = XexParser.Parse(buffer);
-                            lbl.Text = $"SUCCESS!\nXEX2 Architecture Decoded.\nTitle ID: {xexInfo.TitleId}\nMedia ID: {xexInfo.MediaId}\n\nNext step is STFS cryptography wrapping using this key.";
+                            // Only the header is read, not the whole file
+                            XexInfo xexInfo;
+                            using (var fs = new FileStream(ofd.FileName, FileMode.Open, FileAccess.Read, FileShare.Read))
+                                xexInfo = XexParser.ParseFromStream(fs, defaultXexNode.AbsoluteOffset, defaultXexNode.Size);
+                            lbl.Text = $"Title ID: {xexInfo.TitleId}\nMedia ID: {xexInfo.MediaId}\n\nConverting to Games on Demand format isn't supported yet.";
                         }
                     }
                     catch (Exception ex)
@@ -965,7 +961,7 @@ namespace XboxImageExtractor.UI
                     }
                     finally
                     {
-                        this.UseWaitCursor = false;
+                        if (!IsDisposed) this.UseWaitCursor = _busyCount > 0;
                     }
                 }
             }
