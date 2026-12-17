@@ -531,6 +531,7 @@ namespace XboxImageExtractor.UI
 
                 var progress = new Progress<int>(p =>
                 {
+                    if (IsDisposed) return;
                     pbExtract.Value = Math.Min(p, 100);
                     lblExtractStatus.Text = $"Extracting ISO... {p}%";
                 });
@@ -577,14 +578,19 @@ namespace XboxImageExtractor.UI
                 }
                 catch (Exception ex)
                 {
-                    ShowError("Couldn't unpack the download.", ex, "Unpack Error");
+                    // While the window waits to close, nobody wants an error box
+                    if (!_closeWaiting && !_closeConfirmed && !IsDisposed)
+                        ShowError("Couldn't unpack the download.", ex, "Unpack Error");
                 }
                 finally
                 {
                     EndBusy(false);
-                    pbExtract.Visible = false;
-                    lblExtractStatus.Text = "Done!";
-                    btnRefreshDownloads.Enabled = true;
+                    if (!IsDisposed) // the window may already be gone
+                    {
+                        pbExtract.Visible = false;
+                        lblExtractStatus.Text = "Done!";
+                        btnRefreshDownloads.Enabled = true;
+                    }
                 }
             };
 
@@ -1627,6 +1633,7 @@ namespace XboxImageExtractor.UI
 
         private void EnableUI(bool enable)
         {
+            if (IsDisposed) return;
             if (enable && _busyCount > 0) return; // another long job is still running
             if (enable && (_closeWaiting || _closeConfirmed)) return; // the window is about to close
             menuStrip.Enabled = enable;
