@@ -278,7 +278,7 @@ namespace XboxImageExtractor.UI
             }
             catch (IOException)
             {
-                MessageBox.Show("The unpacked copy is in use, probably because it is open here. Close the image first (File > Close Image) and try again.",
+                MessageBox.Show("The unpacked copy is in use, probably because it is open here. Close the game first (File > Close game) and try again.",
                     "Delete Unpacked Copy", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
             catch (Exception ex)
@@ -333,8 +333,8 @@ namespace XboxImageExtractor.UI
                     // Success only if the ISO really loaded (a failed load already showed its error)
                     if (loaded)
                         MessageBox.Show(
-                            "The game is ready.\n\nSelect the top folder in the list, then right-click it and choose Extract to copy the files to your USB stick.",
-                            "Ready to Extract", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                            "The game is open on the Game page.\n\nTo copy it to a USB stick, choose Extract whole game and pick the stick.",
+                            "Game Ready", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 }
             }
             catch (OperationCanceledException)

@@ -51,7 +51,7 @@ namespace XboxImageExtractor.UI
         private Button btnRefreshDownloads; // My Downloads tab: see MainForm.MyDownloads.cs
         
         private StatusStrip statusStrip;
-        private ToolStripStatusLabel statusIsoLabel; // "7 folders · 167 files · 7.3 GB", only on the ISO tabs
+        private ToolStripStatusLabel statusIsoLabel; // "7 folders · 167 files · 5.7 GB", only on the Game page
         
         private ToolStripStatusLabel currentFileLabelText;
         private ToolStripProgressBar currentFileProgress;
@@ -95,9 +95,9 @@ namespace XboxImageExtractor.UI
             // Menu
             menuStrip = new MenuStrip();
             fileMenu = new ToolStripMenuItem("File");
-            openIsoMenuItem = new ToolStripMenuItem("Open ISO Image...");
-            openDvdMenuItem = new ToolStripMenuItem("Open from DVD/CD Drive");
-            closeIsoMenuItem = new ToolStripMenuItem("Close Image");
+            openIsoMenuItem = new ToolStripMenuItem("Open game\u2026");
+            openDvdMenuItem = new ToolStripMenuItem("Open disc drive");
+            closeIsoMenuItem = new ToolStripMenuItem("Close game");
             exitMenuItem = new ToolStripMenuItem("Exit");
             
             closeIsoMenuItem.Enabled = false;
@@ -112,15 +112,15 @@ namespace XboxImageExtractor.UI
             menuStrip.Items.Add(fileMenu);
 
             var helpMenu = new ToolStripMenuItem("Help");
-            var aboutMenuItem = new ToolStripMenuItem("About...");
+            var aboutMenuItem = new ToolStripMenuItem("About");
             aboutMenuItem.Click += (s, e) => { using var about = new AboutDialog(); about.ShowDialog(this); };
             helpMenu.DropDownItems.Add(aboutMenuItem);
             menuStrip.Items.Add(helpMenu);
 
             // Context Menu
             itemContextMenu = new ContextMenuStrip();
-            extractMenuItem = new ToolStripMenuItem("Extract...");
-            burnMenuItem = new ToolStripMenuItem("Burn Folder to CD/DVD...");
+            extractMenuItem = new ToolStripMenuItem("Extract\u2026");
+            burnMenuItem = new ToolStripMenuItem("Burn to DVD\u2026");
             itemContextMenu.Items.Add(extractMenuItem);
             itemContextMenu.Items.Add(burnMenuItem);
             techColumnsMenuItem = new ToolStripMenuItem("Show technical columns") { CheckOnClick = true };
@@ -167,22 +167,24 @@ namespace XboxImageExtractor.UI
             cbUsbDrives.DropDown += (s, e) => RefreshUsbDrives();
 
             lblNoUsb = new Label { Text = "No USB stick found. Plug one in and press Refresh.", AutoSize = true, MaximumSize = new Size(310, 0), ForeColor = SystemColors.GrayText, Visible = false };
-            btnRefreshUsb = new Button { Text = "Refresh", Width = 100, Height = 28 };
+            btnRefreshUsb = new FlatButton("Refresh") { Width = 100, Height = 30 };
             btnRefreshUsb.Click += (s, e) => RefreshUsbDrives((cbUsbDrives.SelectedItem as UsbDriveItem)?.Name);
             
-            btnInstallSoftmod = new Button { Text = "Copy softmod files to USB stick", Width = 310, Height = 45, Margin = new Padding(3, 12, 3, 3) };
+            btnInstallSoftmod = new FlatButton("Copy softmod files to USB stick", primary: true) { Width = 310, Height = 40, Margin = new Padding(3, 12, 3, 3) };
             btnInstallSoftmod.Click += BtnInstallSoftmod_Click;
 
             var rtbInstructions = new RichTextBox
             {
                 Dock = DockStyle.Fill,
                 ReadOnly = true,
-                BackColor = Color.White,
-                BorderStyle = BorderStyle.FixedSingle,
-                Font = new Font("Segoe UI", 10f),
-                Margin = new Padding(12, 3, 3, 3)
+                BackColor = Theme.HomeBack,
+                BorderStyle = BorderStyle.None,
+                Font = new Font("Segoe UI", 10f)
             };
             AddInstructions(rtbInstructions);
+            // The steps sit on a soft grey panel with room around the text
+            var instructionsPanel = new Panel { Dock = DockStyle.Fill, BackColor = Theme.HomeBack, Padding = new Padding(18, 14, 8, 8), Margin = new Padding(16, 3, 3, 3) };
+            instructionsPanel.Controls.Add(rtbInstructions);
 
             // Drive picker on the left, the steps fill the rest
             var softmodLeft = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false };
@@ -191,12 +193,12 @@ namespace XboxImageExtractor.UI
             softmodLeft.Controls.Add(lblNoUsb);
             softmodLeft.Controls.Add(btnRefreshUsb);
             softmodLeft.Controls.Add(btnInstallSoftmod);
-            var softmodLayout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Padding = new Padding(10) };
+            var softmodLayout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Padding = new Padding(20, 18, 20, 16) };
             softmodLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 340));
             softmodLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             softmodLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             softmodLayout.Controls.Add(softmodLeft, 0, 0);
-            softmodLayout.Controls.Add(rtbInstructions, 1, 0);
+            softmodLayout.Controls.Add(instructionsPanel, 1, 0);
             tabSoftmod.Controls.Add(softmodLayout);
 
             RefreshUsbDrives();
@@ -531,7 +533,7 @@ namespace XboxImageExtractor.UI
             Text("4. The console then loads the homebrew dashboard.\n");
             Text("BadUpdate doesn't stay installed: repeat these steps after each restart. It may take a few tries.\n");
             Heading("Adding games later");
-            Text("1. Extract a game to the USB stick with this app: open the ISO on the Xbox 360 ISO tab, right-click the top folder and choose Extract.");
+            Text("1. Copy a game to the USB stick with this app: open it on the Game page, choose Extract whole game and pick the USB stick.");
             Text("2. Plug the stick into the console and, in the dashboard's file manager, copy the game folder to the console's hard drive.");
             Text("3. Rescan the games in the dashboard so the new game shows up.");
             rtb.Select(0, 0);
@@ -858,7 +860,7 @@ namespace XboxImageExtractor.UI
             if (_openingImage || _busyCount > 0 || _closeWaiting || _closeConfirmed) return;
             if (!targetEntry.IsDirectory)
             {
-                MessageBox.Show("You must select a directory (e.g. the root) to burn to a new disc. Individual files cannot be burned.", "Info", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                MessageBox.Show("Pick a folder to burn (the top folder is the whole game). Single files can't be burned.", "Burn to DVD", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
 
@@ -866,7 +868,7 @@ namespace XboxImageExtractor.UI
             var recorders = DiscBurner.GetRecorders();
             if (recorders.Count == 0)
             {
-                MessageBox.Show("No disc burner found. Connect a CD/DVD burner and try again.", "Burn to Disc", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                MessageBox.Show("No disc burner found. Connect a DVD burner and try again.", "Burn to DVD", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
             RecorderInfo? recorder = recorders.Count == 1 ? recorders[0] : PickRecorder(recorders);
@@ -890,7 +892,8 @@ namespace XboxImageExtractor.UI
                 // Can't read the free space (e.g. a network temp folder): go on, the copy will fail clearly if it is full
             }
 
-            var confirm = MessageBox.Show($"The files of '{targetEntry.Name}' will first be copied to a temporary folder (about {FormatBytes(needed)}), then burned to a blank disc in {recorder.DisplayName}.\n\nContinue?", "Burn to Disc", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+            string what = ReferenceEquals(targetEntry, archive.RootDirectory) ? GameDisplayName(archive.ImagePath) : $"'{targetEntry.Name}'";
+            var confirm = MessageBox.Show($"The files of {what} will first be copied to a temporary folder (about {FormatBytes(needed)}), then burned to a blank disc in {recorder.DisplayName}.\n\nContinue?", "Burn to DVD", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
             if (confirm != DialogResult.Yes) return;
             
             bool cancelled = false;

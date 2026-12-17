@@ -36,7 +36,7 @@ namespace XboxImageExtractor.Core
             {
                 MainSectorOffset = FindMagicOffset();
                 if (MainSectorOffset < 0)
-                    throw new InvalidDataException("Valid GDFX header could not be found in the provided ISO.");
+                    throw new InvalidDataException("This file isn't an Xbox or Xbox 360 game image: no Xbox file system was found in it.");
 
                 PartitionBaseOffset = MainSectorOffset - 0x10000;
                 if (PartitionBaseOffset < 0)
