@@ -337,8 +337,13 @@ namespace XboxImageExtractor.UI
         private GdfxEntry? SelectedGameEntry()
         {
             if (_currentArchive == null) return null;
-            if (listView.SelectedItems.Count > 0 && listView.SelectedItems[0].Tag is GdfxEntry item && item.Name != "." && item.Name != "..")
-                return item;
+            if (listView.SelectedItems.Count > 0)
+            {
+                // A "." or ".." row is not something to extract: nothing is selected then
+                if (listView.SelectedItems[0].Tag is GdfxEntry item && item.Name != "." && item.Name != "..")
+                    return item;
+                return null;
+            }
             if (treeView.SelectedNode is { Parent: not null, Tag: GdfxEntry folder })
                 return folder;
             return null;
