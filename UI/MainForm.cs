@@ -46,7 +46,7 @@ namespace XboxImageExtractor.UI
         // Get Games tab fields live in MainForm.GetGames.cs
         private readonly ToolTip _tips = new ToolTip();
         private CancellationTokenSource? _unpackCts;
-        private Task? _unpackTask;                // running Extract & Load, awaited before closing
+        private Task? _unpackTask;                // running Unpack and open, awaited before closing
         private CancellationTokenSource? _extractCts;
         private Task? _extractTask;               // running ISO extract, awaited before closing
         private ToolStripButton btnCancelExtract;
@@ -55,7 +55,7 @@ namespace XboxImageExtractor.UI
         private int _busyCount;     // long jobs in progress (extract, burn, format, softmod)
         private int _criticalCount; // of those, jobs that must never be cut off (burn, format, softmod install)
         private ListView lvMyDownloads;
-        private Button btnRefreshDownloads;
+        private Button btnRefreshDownloads; // My Downloads tab: see MainForm.MyDownloads.cs
         
         private StatusStrip statusStrip;
         private ToolStripStatusLabel statusIsoLabel; // "7 folders · 167 files · 7.3 GB", only on the ISO tabs
@@ -267,205 +267,8 @@ namespace XboxImageExtractor.UI
             // === TAB 5: GAME DOWNLOADER ===
             var tabDownloader = BuildGetGamesTab();
             
-            // === TAB 7: MY DOWNLOADS ===
-            var tabMyDownloads = new TabPage("My Downloads");
-
-            var dgvDownloads = new DataGridView
-            {
-                Dock = DockStyle.Fill,
-                AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill,
-                RowHeadersVisible = false,
-                AllowUserToAddRows = false,
-                AllowUserToDeleteRows = false,
-                AllowUserToResizeRows = false,
-                ReadOnly = true,
-                SelectionMode = DataGridViewSelectionMode.FullRowSelect,
-                BackgroundColor = SystemColors.Window,
-                BorderStyle = BorderStyle.FixedSingle
-            };
-
-            dgvDownloads.Columns.Add(new DataGridViewTextBoxColumn { Name = "colName", HeaderText = "Game File", FillWeight = 50, ReadOnly = true });
-            dgvDownloads.Columns.Add(new DataGridViewTextBoxColumn { Name = "colSize", HeaderText = "Size", FillWeight = 15, MinimumWidth = 70, ReadOnly = true });
-            dgvDownloads.Columns.Add(new DataGridViewTextBoxColumn { Name = "colDate", HeaderText = "Date Downloaded", FillWeight = 20, MinimumWidth = 110, ReadOnly = true });
-
-            var btnCol = new DataGridViewButtonColumn
-            {
-                Name = "colExtract",
-                HeaderText = "Action",
-                Text = "Extract & Load ISO",
-                UseColumnTextForButtonValue = true,
-                FillWeight = 15,
-                MinimumWidth = 130,
-                SortMode = DataGridViewColumnSortMode.NotSortable
-            };
-            dgvDownloads.Columns.Add(btnCol);
-
-            // Header click sorts; size and date compare as numbers, not as text
-            dgvDownloads.SortCompare += (s, e) =>
-            {
-                if (e.Column.Name == "colDate")
-                {
-                    var a = dgvDownloads.Rows[e.RowIndex1].Tag as XboxImageExtractor.Core.DownloadedGameInfo;
-                    var b = dgvDownloads.Rows[e.RowIndex2].Tag as XboxImageExtractor.Core.DownloadedGameInfo;
-                    if (a == null || b == null) return;
-                    e.SortResult = DateTime.Compare(a.DateModified, b.DateModified);
-                    e.Handled = true;
-                }
-                else if (e.Column.Name == "colSize")
-                {
-                    long a = dgvDownloads.Rows[e.RowIndex1].Cells["colSize"].Tag as long? ?? 0;
-                    long b = dgvDownloads.Rows[e.RowIndex2].Cells["colSize"].Tag as long? ?? 0;
-                    e.SortResult = a.CompareTo(b);
-                    e.Handled = true;
-                }
-            };
-
-            var pbExtract = new ProgressBar { Dock = DockStyle.Fill, Height = 18, Visible = false };
-            var lblExtractStatus = new Label { Dock = DockStyle.Fill, AutoSize = true, ForeColor = SystemColors.GrayText, Text = "" };
-            var lblNoDownloads = new Label
-            {
-                Dock = DockStyle.Fill,
-                Text = "No downloads yet. Games you download in Get Games appear here.",
-                ForeColor = SystemColors.GrayText,
-                Visible = false
-            };
-
-            btnRefreshDownloads = new Button { Text = "Refresh", AutoSize = true, MinimumSize = new Size(90, 28) };
-            _tips.SetToolTip(btnRefreshDownloads, "Reload the list of downloaded games (F5)");
-            btnRefreshDownloads.Click += (s, e) =>
-            {
-                dgvDownloads.Rows.Clear();
-                var games = XboxImageExtractor.Core.MyDownloadsManager.GetDownloadedGames();
-                dgvDownloads.Visible = games.Count > 0;
-                lblNoDownloads.Visible = games.Count == 0;
-                if (games.Count == 0)
-                {
-                    lblExtractStatus.Text = "";
-                    return;
-                }
-                lblExtractStatus.Text = $"{games.Count} downloaded game(s) found.";
-                foreach (var g in games)
-                {
-                    int idx = dgvDownloads.Rows.Add(g.FileName, g.FileSize, g.DateModified.ToString("g"));
-                    dgvDownloads.Rows[idx].Tag = g;
-                    long length = 0;
-                    try { length = new FileInfo(g.FullPath).Length; } catch (IOException) { }
-                    dgvDownloads.Rows[idx].Cells["colSize"].Tag = length; // for sorting by size
-                }
-                // Keep the sort the user picked
-                if (dgvDownloads.SortedColumn != null)
-                    dgvDownloads.Sort(dgvDownloads.SortedColumn, dgvDownloads.SortOrder == SortOrder.Descending ? System.ComponentModel.ListSortDirection.Descending : System.ComponentModel.ListSortDirection.Ascending);
-            };
-
-            dgvDownloads.CellContentClick += async (s, e) =>
-            {
-                if (e.ColumnIndex < 0 || e.RowIndex < 0) return;
-                if (dgvDownloads.Columns[e.ColumnIndex].Name != "colExtract") return;
-
-                var g = dgvDownloads.Rows[e.RowIndex].Tag as XboxImageExtractor.Core.DownloadedGameInfo;
-                if (g == null) return;
-                if (_openingImage) return; // an ISO is already being opened
-
-                lblExtractStatus.Text = $"Unpacking {g.FileName}...";
-                pbExtract.Value = 0;
-                pbExtract.Visible = true;
-                btnRefreshDownloads.Enabled = false;
-
-                var progress = new Progress<int>(p =>
-                {
-                    if (IsDisposed) return;
-                    pbExtract.Value = Math.Min(p, 100);
-                    lblExtractStatus.Text = $"Extracting ISO... {p}%";
-                });
-
-                BeginBusy(false);
-                try
-                {
-                    // The callback runs on a worker thread; only remember the result here
-                    string readyIso = null;
-                    bool readyClassic = false;
-                    _unpackCts = new CancellationTokenSource();
-                    var unpackToken = _unpackCts.Token;
-                    _unpackTask = XboxImageExtractor.Core.MyDownloadsManager.ExtractAndLoadArchiveAsync(g.FullPath, progress, (isoPath, isClassic) =>
-                    {
-                        readyIso = isoPath;
-                        readyClassic = isClassic;
-                    }, unpackToken);
-                    await _unpackTask;
-
-                    // Back on the UI thread: load the ISO and wait for it to finish (not if the window is closing)
-                    if (readyIso != null && !unpackToken.IsCancellationRequested)
-                    {
-                        bool loaded;
-                        _openingImage = true; // same one-ISO-at-a-time guard as File > Open
-                        try
-                        {
-                            if (readyClassic)
-                            {
-                                tabControl.SelectedTab = tabClassic;
-                                loaded = await LoadClassicIsoAsync(readyIso);
-                            }
-                            else
-                            {
-                                tabControl.SelectedTab = tab360;
-                                loaded = await LoadIsoAsync(readyIso);
-                            }
-                        }
-                        finally { _openingImage = false; }
-                        // Success only if the ISO really loaded (a failed load already showed its error)
-                        if (loaded)
-                            MessageBox.Show(
-                                "The game is ready.\n\nSelect the top folder in the list, then right-click it and choose Extract to copy the files to your USB stick.",
-                                "Ready to Extract", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                    }
-                }
-                catch (OperationCanceledException)
-                {
-                    // Cancelled because the window is closing: no dialog
-                }
-                catch (Exception ex)
-                {
-                    // While the window waits to close, nobody wants an error box
-                    if (!_closeWaiting && !_closeConfirmed && !IsDisposed)
-                        ShowError("Couldn't unpack the download.", ex, "Unpack Error");
-                }
-                finally
-                {
-                    EndBusy(false);
-                    if (!IsDisposed) // the window may already be gone
-                    {
-                        pbExtract.Visible = false;
-                        lblExtractStatus.Text = "Done!";
-                        btnRefreshDownloads.Enabled = true;
-                    }
-                }
-            };
-
-            tabControl.SelectedIndexChanged += (s, e) =>
-            {
-                if (tabControl.SelectedTab == tabMyDownloads && dgvDownloads.Rows.Count == 0)
-                    btnRefreshDownloads.PerformClick();
-            };
-
-            // Everything sits in one table, so it fits at any window size
-            var downloadsLayout = new TableLayoutPanel
-            {
-                Dock = DockStyle.Fill,
-                ColumnCount = 1,
-                RowCount = 4,
-                Padding = new Padding(10)
-            };
-            downloadsLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            downloadsLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            downloadsLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-            downloadsLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            downloadsLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            downloadsLayout.Controls.Add(btnRefreshDownloads, 0, 0);
-            downloadsLayout.Controls.Add(dgvDownloads, 0, 1);
-            downloadsLayout.Controls.Add(lblNoDownloads, 0, 1);
-            downloadsLayout.Controls.Add(pbExtract, 0, 2);
-            downloadsLayout.Controls.Add(lblExtractStatus, 0, 3);
-            tabMyDownloads.Controls.Add(downloadsLayout);
+            // === TAB 7: MY DOWNLOADS === (built in MainForm.MyDownloads.cs)
+            var tabMyDownloads = BuildMyDownloadsTab();
 
             tabControl.TabPages.Add(tab360);
             tabControl.TabPages.Add(tabClassic);
@@ -572,7 +375,7 @@ namespace XboxImageExtractor.UI
             catch (Exception) { return false; }
         }
 
-        // ---- Drag and drop: drop an .iso anywhere on the window ----
+        // ---- Drag and drop: drop an .iso or a downloaded archive anywhere on the window ----
         private void EnableFileDrop(Control c)
         {
             if (c is TextBoxBase || c is ComboBox) return; // they keep their own text drops
@@ -589,15 +392,28 @@ namespace XboxImageExtractor.UI
             return files.FirstOrDefault(f => f.EndsWith(".iso", StringComparison.OrdinalIgnoreCase));
         }
 
+        // A dropped .7z/.zip/.rar goes onto the My Downloads list (an .iso is opened instead)
+        private string? DroppedArchive(DragEventArgs e)
+        {
+            if (_openingImage || _busyCount > 0 || _closeWaiting || _closeConfirmed) return null;
+            if (e.Data?.GetData(DataFormats.FileDrop) is not string[] files) return null;
+            return files.FirstOrDefault(f => IsArchiveFile(f) && File.Exists(f));
+        }
+
         private void OnFileDragEnter(object? sender, DragEventArgs e)
         {
-            e.Effect = DroppedIso(e) != null ? DragDropEffects.Copy : DragDropEffects.None;
+            e.Effect = DroppedIso(e) != null || DroppedArchive(e) != null ? DragDropEffects.Copy : DragDropEffects.None;
         }
 
         private void OnFileDrop(object? sender, DragEventArgs e)
         {
             string? path = DroppedIso(e);
-            if (path == null) return;
+            if (path == null)
+            {
+                string? archive = DroppedArchive(e);
+                if (archive != null) BeginInvoke(new Action(async () => await AddDroppedArchiveAsync(archive)));
+                return;
+            }
             RememberOpenFolder(path);
             // Load after the drop has returned, so the file manager isn't kept waiting
             BeginInvoke(new Action(async () => await OpenIsoFileAsync(path)));

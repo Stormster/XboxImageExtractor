@@ -17,8 +17,17 @@ namespace XboxImageExtractor.Core
         public DateTime DateModified { get; set; }
     }
 
+    // The archive is fine but holds no .iso (for example a DLC package)
+    public class NoIsoInArchiveException : Exception
+    {
+        public NoIsoInArchiveException() : base("No .iso file found inside this archive.") { }
+    }
+
     public static class MyDownloadsManager
     {
+        private static string GetExtractFolder() => Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads", "_xbox_extracted");
+
         private static string GetTrackerPath()
         {
             string downloadsFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
@@ -29,9 +38,64 @@ namespace XboxImageExtractor.Core
         {
             try
             {
-                File.AppendAllText(GetTrackerPath(), fullPath + Environment.NewLine);
+                var tracker = GetTrackerPath();
+                if (File.Exists(tracker) && File.ReadAllLines(tracker).Any(l => string.Equals(l.Trim(), fullPath, StringComparison.OrdinalIgnoreCase)))
+                    return; // already in the list
+                File.AppendAllText(tracker, fullPath + Environment.NewLine);
             }
             catch { }
+        }
+
+        // Takes a file off the list only. The file itself is never touched.
+        public static void UnregisterDownload(string fullPath)
+        {
+            var tracker = GetTrackerPath();
+            if (!File.Exists(tracker)) return;
+            string tmp = tracker + ".tmp";
+            try
+            {
+                var keep = File.ReadAllLines(tracker).Where(l => !string.Equals(l.Trim(), fullPath, StringComparison.OrdinalIgnoreCase));
+                File.WriteAllLines(tmp, keep);
+                File.Move(tmp, tracker, overwrite: true);
+            }
+            catch
+            {
+                try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
+                throw;
+            }
+        }
+
+        // Where Unpack and open put this archive's ISO, or null if the archive has no ISO or can't be read.
+        // Always a direct child of Downloads\_xbox_extracted.
+        public static string? GetUnpackedIsoPath(string archivePath)
+        {
+            try
+            {
+                using (var archiveStream = new FileStream(archivePath, FileMode.Open, FileAccess.Read, FileShare.Read))
+                using (var archive = ArchiveFactory.OpenArchive(archiveStream))
+                {
+                    var isoEntry = archive.Entries.FirstOrDefault(e =>
+                        !e.IsDirectory && e.Key?.EndsWith(".iso", StringComparison.OrdinalIgnoreCase) == true);
+                    if (isoEntry == null) return null;
+                    string folder = GetExtractFolder();
+                    string path = GetIsoOutputPath(folder, isoEntry.Key, archivePath);
+                    string? parent = Path.GetDirectoryName(Path.GetFullPath(path));
+                    if (parent == null || !string.Equals(Path.TrimEndingDirectorySeparator(parent), Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder)), StringComparison.OrdinalIgnoreCase)
+                        || !path.EndsWith(".iso", StringComparison.OrdinalIgnoreCase))
+                        return null;
+                    return path;
+                }
+            }
+            catch { return null; }
+        }
+
+        // Deletes only the .iso that Unpack and open made for this archive. Throws IOException if it is in use.
+        public static bool DeleteUnpackedIso(string archivePath)
+        {
+            string? iso = GetUnpackedIsoPath(archivePath);
+            if (iso == null || !File.Exists(iso)) return false;
+            File.Delete(iso);
+            return true;
         }
 
         public static List<DownloadedGameInfo> GetDownloadedGames()
@@ -40,10 +104,11 @@ namespace XboxImageExtractor.Core
             if (!File.Exists(tracker)) return new List<DownloadedGameInfo>();
 
             var result = new List<DownloadedGameInfo>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var line in File.ReadAllLines(tracker))
             {
                 var path = line.Trim();
-                if (string.IsNullOrEmpty(path) || !File.Exists(path)) continue;
+                if (string.IsNullOrEmpty(path) || !File.Exists(path) || !seen.Add(path)) continue;
                 var fi = new FileInfo(path);
                 result.Add(new DownloadedGameInfo
                 {
@@ -80,11 +145,9 @@ namespace XboxImageExtractor.Core
                         !e.IsDirectory && e.Key?.EndsWith(".iso", StringComparison.OrdinalIgnoreCase) == true);
 
                     if (isoEntry == null)
-                        throw new Exception("No .iso file found inside this archive!");
+                        throw new NoIsoInArchiveException();
 
-                    string extractFolder = Path.Combine(
-                        Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
-                        "Downloads", "_xbox_extracted");
+                    string extractFolder = GetExtractFolder();
                     Directory.CreateDirectory(extractFolder);
 
                     string destinationPath = GetIsoOutputPath(extractFolder, isoEntry.Key, archivePath);
