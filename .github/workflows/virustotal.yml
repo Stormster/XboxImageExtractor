@@ -1,0 +1,82 @@
+name: VirusTotal scan
+
+# Scans a release's downloads on VirusTotal and adds the report links to its notes.
+# Runs by itself when a release is published; run it by hand to (re)scan an existing tag.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to scan (for example v1.3.2)
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: virustotal-${{ github.event.release.tag_name || inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    env:
+      # Repo secret. Without it the job only prints a notice and passes.
+      VT_KEY: ${{ secrets.VIRUSTOTAL_API_KEY }}
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+      REPO: ${{ github.repository }}
+    steps:
+      - name: Skip without VIRUSTOTAL_API_KEY
+        if: env.VT_KEY == ''
+        run: echo "::notice::VIRUSTOTAL_API_KEY is not set; skipping the VirusTotal scan."
+
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        if: env.VT_KEY != ''
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        if: env.VT_KEY != ''
+        with:
+          node-version: "22"
+
+      - name: Download the release's files
+        if: env.VT_KEY != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Not a release tag: $TAG"; exit 1; }
+          mkdir -p vt
+          gh release download "$TAG" --repo "$REPO" --dir vt --pattern '*.zip' --pattern '*.exe'
+          ls -la vt
+
+      # A VirusTotal hiccup (rate limit, queue) shows as a warning, not a failed release.
+      - name: Scan
+        id: scan
+        if: env.VT_KEY != ''
+        continue-on-error: true
+        env:
+          VIRUSTOTAL_API_KEY: ${{ secrets.VIRUSTOTAL_API_KEY }}
+          # Report, don't fail: the counts go into the notes for the owner to judge.
+          VIRUSTOTAL_FAIL_ON_DETECTION: "0"
+        run: node tools/virustotal-scan.mjs --dir vt --out vt-links.md --title "Xbox Image Extractor $TAG"
+
+      - name: Add the links to the release notes
+        if: env.VT_KEY != '' && steps.scan.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release view "$TAG" --repo "$REPO" --json body --jq .body > body.md
+          # Replace an earlier scan section (re-run) instead of stacking them.
+          sed -i '/<!-- virustotal:start -->/,/<!-- virustotal:end -->/d' body.md
+          {
+            echo
+            echo "<!-- virustotal:start -->"
+            cat vt-links.md
+            echo "<!-- virustotal:end -->"
+          } >> body.md
+          gh release edit "$TAG" --repo "$REPO" --notes-file body.md
+          cat vt-links.md >> "$GITHUB_STEP_SUMMARY"
