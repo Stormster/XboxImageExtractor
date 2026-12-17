@@ -52,7 +52,8 @@ namespace XboxImageExtractor.UI
         private ComboBox cbRegionFilter;
         private CheckBox chkIncludeWorld;
         private LinkLabel lblListSaved;                              // "Game list saved <date>." (with a Refresh list link when it is stale)
-        private LinkLabel lnkSearchDirect;                           // "Search Vimm's Lair directly", under the results
+        private Label lblDiscNote;                                   // about multi-disc games; depends on what is saved
+        private LinkLabel lnkSearchDirect;                          // "Search Vimm's Lair directly", under the results
         private List<VimmGame>? _searchResults;                      // answer of the last search sent to Vimm (null: showing the local list)
 
         private static readonly object[] RegionChoices = { "All regions", "USA", "Europe", "World", "Japan", "Other" };
@@ -184,13 +185,12 @@ namespace XboxImageExtractor.UI
             pnlGamesInfo.Controls.Add(btnGamesRetry);
             pnlGamesInfo.Controls.Add(btnGamesOpenBrowser);
 
-            var lblDiscNote = new Label
+            lblDiscNote = new Label
             {
                 Dock = DockStyle.Bottom,
                 AutoSize = true,
                 ForeColor = SystemColors.GrayText,
-                Padding = new Padding(0, 6, 0, 0),
-                Text = "Not signed in to Vimm's Lair, so only the first disc of multi-disc games is listed. The game's page on Vimm shows every disc."
+                Padding = new Padding(0, 6, 0, 0)
             };
 
             tab.Padding = new Padding(10);
@@ -409,6 +409,15 @@ namespace XboxImageExtractor.UI
             // "Refresh list" (the last one in the text) is a link to the same action as the button
             int link = text.LastIndexOf("Refresh list", StringComparison.Ordinal);
             lblListSaved.LinkArea = link >= 0 ? new LinkArea(link, "Refresh list".Length) : new LinkArea(0, 0);
+            // Disc note: a saved list loaded with "Discs: All" has every disc, so then there is nothing to say
+            if (lblDiscNote != null)
+            {
+                bool allDiscs = saved.Count == slugs.Length && saved.All(sl => _savedLists[sl].DiscsAll);
+                lblDiscNote.Visible = !allDiscs;
+                lblDiscNote.Text = saved.Count < slugs.Length
+                    ? "Searching Vimm directly shows only the first disc of multi-disc games. Load the full list once to include every disc."
+                    : "This saved list has only the first disc of multi-disc games. Refresh the list to include every disc.";
+            }
             if (_browseCts == null) btnLoadGameList.Text = saved.Count == slugs.Length ? "Refresh list" : "Browse full list";
         }
 
