@@ -124,7 +124,7 @@ namespace XboxImageExtractor.UI
             btnLoadGameList = new Button { Text = "Browse full list", Margin = new Padding(15, 3, 3, 3), Width = 130, Height = 28 };
             btnLoadGameList.Click += BtnLoadGameList_Click;
 
-            btnVimmOptions = new Button { Text = "Vimm options...", AutoSize = true, Height = 28 };
+            btnVimmOptions = new Button { Text = "Vimm options\u2026", AutoSize = true, Height = 28 };
             btnVimmOptions.Click += (s, e) => ShowVimmOptionsDialog();
             _tips.SetToolTip(btnVimmOptions, "Which games Vimm's full list includes: versions, translations, prototypes and so on.");
             btnOpenOnVimm = new Button { Text = "Open on Vimm's Lair", Width = 150, Height = 28, Enabled = false };

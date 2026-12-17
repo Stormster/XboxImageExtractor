@@ -26,7 +26,7 @@ namespace XboxImageExtractor.UI
             try
             {
                 var loaded = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(FilePath));
-                if (loaded != null) return loaded;
+                if (loaded != null) { loaded.VimmOptions ??= new Core.VimmFilterOptions(); return loaded; }
             }
             catch (Exception) { }
             return new AppSettings();
