@@ -1238,12 +1238,20 @@ namespace XboxImageExtractor.UI
                 Directory.CreateDirectory(tempPath);
                 
                 string srcPath = tabControl.SelectedTab.Text.Contains("Classic") ? _currentClassicArchive?.ImagePath : _currentArchive?.ImagePath;
+                int skipped = 0;
                 await ExecuteActionWithProgressAsync(
                     targetEntry, tempPath, "Buffering files before burning...", async (extractor, entry, dest, prog) => {
-                        await extractor.ExtractAsync(srcPath, entry, dest, prog);
+                        skipped = (await extractor.ExtractAsync(srcPath, entry, dest, prog)).SkippedFiles;
                     }
                 );
-                
+
+                // A disc missing files is no good: stop here (finally deletes the temp folder)
+                if (skipped > 0)
+                {
+                    MessageBox.Show($"Nothing was burned: {skipped} files were skipped because their names aren't safe to write on Windows, so the disc would be missing files.", "Burn Cancelled", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+
                 currentFileNameLabel.Text = "Initializing IMAPI2 module...";
                 var burnProgress = new Progress<string>(s => currentFileNameLabel.Text = s);
                 await DiscBurner.BurnFolderToDiscAsync(tempPath, burnProgress);
@@ -1290,14 +1298,18 @@ namespace XboxImageExtractor.UI
                             Directory.CreateDirectory(destinationFolder); // Ensure the wrapping folder is created on the pendrive
                         }
 
+                        int skipped = 0;
                         await ExecuteActionWithProgressAsync(
                             targetEntry, destinationFolder, "Extracting in background (Asynchronous)...", async (extractor, entry, dest, prog) => {
-                                await extractor.ExtractAsync(srcPath, entry, dest, prog);
+                                skipped = (await extractor.ExtractAsync(srcPath, entry, dest, prog)).SkippedFiles;
                             }
                         );
                         timer.Stop();
                         currentFileNameLabel.Text = $"Finished in: {timer.Elapsed.TotalSeconds:F1}s";
-                        MessageBox.Show($"Extraction successfully completed.\nDuration: {timer.Elapsed.TotalSeconds:F1} seconds", "Success", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                        if (skipped > 0)
+                            MessageBox.Show($"Extracted, but {skipped} files were skipped because their names aren't safe to write on Windows.", "Extraction Warning", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        else
+                            MessageBox.Show($"Extraction successfully completed.\nDuration: {timer.Elapsed.TotalSeconds:F1} seconds", "Success", MessageBoxButtons.OK, MessageBoxIcon.Information);
                     }
                     catch (Exception ex)
                     {

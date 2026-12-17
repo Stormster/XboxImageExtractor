@@ -21,8 +21,9 @@ namespace XboxImageExtractor.Core
         private const int BufferSize = 1024 * 1024 * 4; // Bufor 4MB!
         private const int SectorSize = 2048;
 
-        public async Task ExtractAsync(
-            string imagePath, 
+        // Returns the final totals, including SkippedFiles for the caller to report
+        public async Task<ExtractionProgress> ExtractAsync(
+            string imagePath,
             GdfxEntry rootEntryToExtract, 
             string destinationFolder, 
             IProgress<ExtractionProgress> progress)
@@ -37,6 +38,7 @@ namespace XboxImageExtractor.Core
             }
 
             progress?.Report(progressData);
+            return progressData;
         }
 
         private static int CountFiles(GdfxEntry entry)
