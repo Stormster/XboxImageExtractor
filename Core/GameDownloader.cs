@@ -81,8 +81,8 @@ namespace XboxImageExtractor.Core
                         // Server name is untrusted: only an archive name is used, and never over an existing file
                         string fileName = ChooseFileName(response.Content.Headers.ContentDisposition?.FileName, game.Title);
 
-                        // Write to .part and rename only once the whole file has arrived.
-                        // partPath is set only once the .part is ours, so cleanup never deletes another file.
+                        // Write to a .xie-part file and rename only once the whole file has arrived.
+                        // partPath is set only once the part file is ours, so cleanup never deletes another file.
                         var fs = CreateFreePartFile(destinationFolder, fileName, out string destPath, out string newPartPath);
                         partPath = newPartPath;
                         prog.FileName = Path.GetFileName(destPath);
@@ -145,11 +145,14 @@ namespace XboxImageExtractor.Core
         {
             try
             {
-                if (partPath != null && File.Exists(partPath))
+                if (partPath != null && partPath.EndsWith(PartSuffix, StringComparison.OrdinalIgnoreCase) && File.Exists(partPath) && !IsLink(new FileInfo(partPath)))
                     File.Delete(partPath);
             }
             catch { } // ignore cleanup fails
         }
+
+        // Our own partial-file suffix. Other programs (Firefox, JDownloader) use ".part", so only this one is ever cleaned up.
+        internal const string PartSuffix = ".xie-part";
 
         private static readonly string[] ArchiveExtensions = { ".7z", ".zip", ".rar" };
         private const int MaxNameTries = 1000;
@@ -175,16 +178,20 @@ namespace XboxImageExtractor.Core
         private static string NumberedName(string fileName, int n) =>
             n == 0 ? fileName : $"{Path.GetFileNameWithoutExtension(fileName)} ({n}){Path.GetExtension(fileName)}";
 
+        // A symlink or junction must never be followed to delete what it points at
+        private static bool IsLink(FileInfo info) =>
+            (info.Attributes & FileAttributes.ReparsePoint) != 0 || info.LinkTarget != null;
+
         private static bool PathTaken(string path) => File.Exists(path) || Directory.Exists(path);
 
-        // Creates "<name>.part" for the first numbered name whose file and .part are both free.
+        // Creates "<name>.xie-part" for the first numbered name whose file and part file are both free.
         // CreateNew never truncates an existing file.
         internal static FileStream CreateFreePartFile(string folder, string fileName, out string destPath, out string partPath)
         {
             for (int n = 0; n < MaxNameTries; n++)
             {
                 if (!SafePath.TryCombine(folder, NumberedName(fileName, n), out string candidate)) continue;
-                string part = candidate + ".part";
+                string part = candidate + PartSuffix;
                 if (n == 0) TryDeleteStalePart(part);
                 if (PathTaken(candidate) || PathTaken(part)) continue;
                 try
@@ -202,14 +209,15 @@ namespace XboxImageExtractor.Core
             throw new IOException("Could not find a free file name in the download folder.");
         }
 
-        // A .part left behind by a crash would push the next download to "name (1)".
+        // A part file left behind by a crash would push the next download to "name (1)".
         // Delete it only if it is older than an hour and nobody has it open.
         private static void TryDeleteStalePart(string part)
         {
             try
             {
+                if (!part.EndsWith(PartSuffix, StringComparison.OrdinalIgnoreCase)) return;
                 var info = new FileInfo(part);
-                if (!info.Exists || DateTime.UtcNow - info.LastWriteTimeUtc < TimeSpan.FromHours(1)) return;
+                if (!info.Exists || IsLink(info) || DateTime.UtcNow - info.LastWriteTimeUtc < TimeSpan.FromHours(1)) return;
                 // FileShare.None fails if another process has it open; DeleteOnClose removes it on dispose
                 using (new FileStream(part, FileMode.Open, FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose))
                 {
@@ -235,7 +243,7 @@ namespace XboxImageExtractor.Core
             }
         }
 
-        // Renames the finished .part. If its name was taken during the download, uses the next
+        // Renames the finished part file. If its name was taken during the download, uses the next
         // free number instead of replacing that file.
         internal static string MoveToFreeName(string partPath, string folder, string fileName, string destPath)
         {
@@ -244,7 +252,7 @@ namespace XboxImageExtractor.Core
             {
                 if (!SafePath.TryCombine(folder, NumberedName(fileName, n), out string target)) continue;
                 // Skip names another download is still writing
-                string otherPart = target + ".part";
+                string otherPart = target + PartSuffix;
                 if (PathTaken(otherPart) && !string.Equals(otherPart, partPath, StringComparison.OrdinalIgnoreCase)) continue;
                 if (TryMove(partPath, target)) return target;
             }
