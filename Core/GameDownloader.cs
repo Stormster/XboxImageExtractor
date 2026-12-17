@@ -185,6 +185,7 @@ namespace XboxImageExtractor.Core
             {
                 if (!SafePath.TryCombine(folder, NumberedName(fileName, n), out string candidate)) continue;
                 string part = candidate + ".part";
+                if (n == 0) TryDeleteStalePart(part);
                 if (PathTaken(candidate) || PathTaken(part)) continue;
                 try
                 {
@@ -199,6 +200,25 @@ namespace XboxImageExtractor.Core
                 }
             }
             throw new IOException("Could not find a free file name in the download folder.");
+        }
+
+        // A .part left behind by a crash would push the next download to "name (1)".
+        // Delete it only if it is older than an hour and nobody has it open.
+        private static void TryDeleteStalePart(string part)
+        {
+            try
+            {
+                var info = new FileInfo(part);
+                if (!info.Exists || DateTime.UtcNow - info.LastWriteTimeUtc < TimeSpan.FromHours(1)) return;
+                // FileShare.None fails if another process has it open; DeleteOnClose removes it on dispose
+                using (new FileStream(part, FileMode.Open, FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose))
+                {
+                }
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                // In use or not ours to delete: keep the file and use the next number
+            }
         }
 
         private static bool TryMove(string from, string to)
