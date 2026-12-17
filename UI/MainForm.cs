@@ -91,7 +91,13 @@ namespace XboxImageExtractor.UI
         private ToolStripMenuItem burnMenuItem;
 
         private GdfxArchive _currentArchive;
-        private bool _openingImage; // an ISO is being opened (File > Open or drop)
+        private bool _openingImageValue;
+        // An ISO is being opened (File > Open, drop, drive, My Downloads). Close Image is off meanwhile.
+        private bool _openingImage
+        {
+            get => _openingImageValue;
+            set { _openingImageValue = value; UpdateImageMenus(); }
+        }
         private readonly AppSettings _settings = AppSettings.Load();
 
         public MainForm()
@@ -1292,6 +1298,7 @@ namespace XboxImageExtractor.UI
         // Close Image closes the image on the visible ISO tab
         private void CloseIsoMenuItem_Click(object sender, EventArgs e)
         {
+            if (_openingImage) return; // don't close an image while it is loading
             if (tabControl.SelectedTab == tabClassic) CloseCurrentClassicIso();
             else if (tabControl.SelectedTab == tab360) CloseCurrentIso();
         }
@@ -1299,8 +1306,8 @@ namespace XboxImageExtractor.UI
         private void UpdateImageMenus()
         {
             // Opening an image replaces the current one, so Open stays enabled
-            closeIsoMenuItem.Enabled = (tabControl.SelectedTab == tab360 && _currentArchive != null)
-                || (tabControl.SelectedTab == tabClassic && _currentClassicArchive != null);
+            closeIsoMenuItem.Enabled = !_openingImage && (tabControl.SelectedTab == tab360 && _currentArchive != null
+                || tabControl.SelectedTab == tabClassic && _currentClassicArchive != null);
         }
 
         private void CloseCurrentClassicIso()
