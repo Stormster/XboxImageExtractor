@@ -51,7 +51,7 @@ namespace XboxImageExtractor.Core
                     }
                 }
 
-                progData.CurrentFileName = "Extracting RGH Softmod files to USB drive...";
+                progData.CurrentFileName = "Copying softmod files to the USB stick...";
                 progData.OverallExtractedBytes = 0;
                 progress.Report(progData);
                 
@@ -61,7 +61,7 @@ namespace XboxImageExtractor.Core
 
                 ZipFile.ExtractToDirectory(tempZipPath, targetDriveLetter, overwriteFiles: true);
 
-                progData.CurrentFileName = "Success! Mod injection complete.";
+                progData.CurrentFileName = "Softmod files copied.";
                 progress.Report(progData);
             }
             finally
@@ -94,7 +94,7 @@ namespace XboxImageExtractor.Core
                     {
                         // Full path, so a format.com next to the app or in the current folder is never run
                         FileName = Path.Combine(Environment.SystemDirectory, "format.com"),
-                        Arguments = $"{formattedDrive} /FS:FAT32 /Q /V:XBOX_RGH /Y",
+                        Arguments = $"{formattedDrive} /FS:FAT32 /Q /V:XBOX360 /Y",
                         UseShellExecute = false,
                         CreateNoWindow = true,
                         RedirectStandardOutput = true,

@@ -102,7 +102,7 @@ namespace XboxImageExtractor.Core
                 {
                     statusReporter?.Report("Looking for a disc drive...");
                     Type discMasterType = Type.GetTypeFromProgID("IMAPI2.MsftDiscMaster2");
-                    if (discMasterType == null) throw new DiscBurnerException("Disc burning (IMAPI2) is not available on this system.");
+                    if (discMasterType == null) throw new DiscBurnerException("Disc burning is not available on this PC.");
 
                     discMaster = Activator.CreateInstance(discMasterType);
                     if (discMaster.Count == 0)
@@ -136,13 +136,13 @@ namespace XboxImageExtractor.Core
                     statusReporter?.Report("Checking the disc...");
                     CheckMedia(format2Data, sourceFolder);
 
-                    statusReporter?.Report("Building the UDF file system for the disc (this can take a moment)...");
+                    statusReporter?.Report("Preparing the files for the disc (this can take a moment)...");
                     Type fsiType = Type.GetTypeFromProgID("IMAPI2FS.MsftFileSystemImage");
                     fsi = Activator.CreateInstance(fsiType);
 
-                    // UDF (4) | ISO9660 (1). UDF is the default for RGH consoles.
+                    // UDF (4) | ISO9660 (1). UDF is what modded consoles expect.
                     fsi.FileSystemsToCreate = 4 | 1;
-                    fsi.VolumeName = "XBOX_RGH_GAME";
+                    fsi.VolumeName = "XBOX_GAME";
                     fsi.ChooseImageDefaults(recorder);
 
                     // Add source folder content to the image root
