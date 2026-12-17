@@ -1306,6 +1306,7 @@ namespace XboxImageExtractor.UI
 
         private void UpdateImageMenus()
         {
+            if (IsDisposed) return; // can run from a finally after the window closed
             // Opening an image replaces the current one, so Open stays enabled
             closeIsoMenuItem.Enabled = !_openingImage && (tabControl.SelectedTab == tab360 && _currentArchive != null
                 || tabControl.SelectedTab == tabClassic && _currentClassicArchive != null);
