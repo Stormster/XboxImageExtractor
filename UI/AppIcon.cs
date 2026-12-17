@@ -1,3 +1,4 @@
+using System;
 using System.Drawing;
 using System.Reflection;
 
@@ -8,8 +9,12 @@ namespace XboxImageExtractor.UI
     {
         public static Icon? Load()
         {
-            using var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("AppIcon.ico");
-            return stream == null ? null : new Icon(stream);
+            try
+            {
+                using var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("AppIcon.ico");
+                return stream == null ? null : new Icon(stream);
+            }
+            catch (Exception) { return null; } // a bad icon never stops the app from starting
         }
     }
 }
