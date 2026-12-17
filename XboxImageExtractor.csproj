@@ -13,6 +13,9 @@
 
   <ItemGroup>
     <EmbeddedResource Include="app.ico" LogicalName="AppIcon.ico" />
+    <EmbeddedResource Include="Data\vimm-Xbox360.json" LogicalName="Bundled.vimm-Xbox360.json" />
+    <EmbeddedResource Include="Data\vimm-Xbox.json" LogicalName="Bundled.vimm-Xbox.json" />
+    <EmbeddedResource Include="Data\vimm-X360-D.json" LogicalName="Bundled.vimm-X360-D.json" />
   </ItemGroup>
 
   <ItemGroup>

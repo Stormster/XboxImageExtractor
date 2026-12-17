@@ -401,10 +401,10 @@ namespace XboxImageExtractor.UI
                 if (saved.Any(sl => _savedLists[sl].IsOld))
                 {
                     int months = Math.Max(1, (int)((DateTime.UtcNow - oldest).TotalDays / 30));
-                    text = $"Game list saved {months} month{(months == 1 ? "" : "s")} ago; Vimm may have added games since. Refresh list";
+                    text = $"Game list is {months} month{(months == 1 ? "" : "s")} old; Vimm may have added games since. Refresh list";
                 }
                 else
-                    text = $"Game list saved {oldest.ToLocalTime().ToString("d MMM yyyy", CultureInfo.InvariantCulture)}.";
+                    text = $"Game list from {oldest.ToLocalTime().ToString("d MMM yyyy", CultureInfo.InvariantCulture)}" + (saved.Any(sl => _savedLists[sl].IsBundled) ? " (included with the app). Refresh list" : ".");
                 if (saved.Any(sl => _savedLists[sl].Options != _settings.VimmOptions.Signature))
                     text += (text.EndsWith("Refresh list") ? ". " : " ") + "Saved with different options. Refresh list to apply.";
             }
@@ -508,7 +508,7 @@ namespace XboxImageExtractor.UI
                 var added = bySystem.Where(g => known.Add((g.Id, g.Disc))).ToList();
                 if (added.Count == 0) continue;
                 saved.Games.AddRange(added);
-                VimmListStore.Save(saved); // a failed save is not fatal; the list is still used this session
+                if (VimmListStore.Save(saved)) saved.IsBundled = false; // now the user's own file; a failed save is not fatal; the list is still used this session
                 changed = true;
             }
             if (changed) RebuildPool(null);

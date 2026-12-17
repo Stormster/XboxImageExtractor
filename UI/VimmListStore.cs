@@ -17,6 +17,9 @@ namespace XboxImageExtractor.UI
         public bool DiscsAll { get; set; }               // Vimm confirmed "Discs: All" when this list was loaded
         public string? Options { get; set; }             // the Vimm options (versions, extras) the list was loaded with; null in older files
 
+        [System.Text.Json.Serialization.JsonIgnore]
+        public bool IsBundled { get; set; }              // the list that ships with the app, not a file the user saved
+
         public bool IsOld => DateTime.UtcNow - SavedUtc > TimeSpan.FromDays(30);
     }
 
@@ -28,15 +31,48 @@ namespace XboxImageExtractor.UI
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "XboxImageExtractor", $"vimm-{slug}.json");
 
-        // Missing or damaged file: no saved list. The file is only ever our own, but ids still become URLs, so they are checked.
+        // The user's own saved file, unless the list that ships with the app is newer (by SavedUtc); then the bundled one.
         public static SavedGameList? Load(string slug)
         {
             if (!VimmScraper.SystemSlugs.Contains(slug)) return null;
+            var user = LoadUserFile(slug);
+            var bundled = LoadBundled(slug);
+            if (user != null && (bundled == null || user.SavedUtc >= bundled.SavedUtc)) return user;
+            return bundled;
+        }
+
+        private static SavedGameList? LoadUserFile(string slug)
+        {
             try
             {
                 var file = new FileInfo(PathFor(slug));
                 if (!file.Exists || file.Length > MaxFileBytes) return null; // far bigger than any real list: ignore it
-                var list = JsonSerializer.Deserialize<SavedGameList>(File.ReadAllText(file.FullName));
+                return Validate(File.ReadAllText(file.FullName), slug);
+            }
+            catch (Exception) { return null; }
+        }
+
+        // The list embedded in the app (Data\vimm-<system>.json). Same checks and size cap as a saved file.
+        private static SavedGameList? LoadBundled(string slug)
+        {
+            try
+            {
+                using var stream = typeof(VimmListStore).Assembly.GetManifestResourceStream($"Bundled.vimm-{slug}.json");
+                if (stream == null || stream.Length > MaxFileBytes) return null;
+                using var reader = new StreamReader(stream);
+                var list = Validate(reader.ReadToEnd(), slug);
+                if (list != null) list.IsBundled = true;
+                return list;
+            }
+            catch (Exception) { return null; }
+        }
+
+        // Missing or damaged data: no list. The data is only ever our own, but ids still become URLs, so they are checked.
+        private static SavedGameList? Validate(string json, string slug)
+        {
+            try
+            {
+                var list = JsonSerializer.Deserialize<SavedGameList>(json);
                 if (list == null || list.System != slug || list.Games == null) return null;
                 list.Games = list.Games
                     .Where(g => g != null && Regex.IsMatch(g.Id ?? "", @"\A[0-9]{1,9}\z") && !string.IsNullOrWhiteSpace(g.Title) && g.System == slug)
