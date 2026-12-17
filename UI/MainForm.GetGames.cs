@@ -435,10 +435,13 @@ namespace XboxImageExtractor.UI
              : seconds >= 120 ? $"about {(seconds + 59) / 60} minutes"
              : $"about {seconds} seconds";
 
+        // The page count is not known up front (big letters have several pages), so these are typical sizes
+        private static int TypicalPages(string slug) => slug switch { "Xbox360" => 38, "Xbox" => 30, _ => 35 };
+
         private static string EstimateText(int pages)
         {
-            int minutes = (int)Math.Round(pages * 2 / 60.0); // 2 seconds between requests
-            return minutes <= 1 ? "about a minute" : $"about {minutes} minutes";
+            int minutes = (int)Math.Round(pages * VimmScraper.MinGapMs / 60000.0);
+            return $"about {pages} pages, " + (minutes <= 1 ? "roughly a minute" : $"roughly {minutes} minutes");
         }
 
         // direct = the "Search Vimm's Lair directly" link: ask Vimm even though a saved list covers the search
@@ -522,8 +525,8 @@ namespace XboxImageExtractor.UI
                 return;
             }
             var slugs = SelectedSlugs;
-            int total = slugs.Length * VimmScraper.Sections.Length;
-            var ask = MessageBox.Show($"This loads about {total} pages from Vimm's Lair, {EstimateText(total)}. Vimm allows only one page every couple of seconds, so it goes slowly. The list is saved on this PC, so you only need to do this once; use Refresh list later to pick up new games. You can cancel any time.",
+            int total = slugs.Sum(TypicalPages);
+            var ask = MessageBox.Show($"This loads {EstimateText(total)} from Vimm's Lair. The app waits about {VimmScraper.MinGapMs / 1000} seconds between pages to be gentle, so it goes slowly. The list is saved on this PC, so you only need to do this once; use Refresh list later to pick up new games. You can cancel any time.",
                 "Load the full list", MessageBoxButtons.OKCancel, MessageBoxIcon.Information);
             if (ask != DialogResult.OK) return;
 
@@ -535,11 +538,11 @@ namespace XboxImageExtractor.UI
             var fresh = new Dictionary<string, List<VimmGame>>();
             RebuildPool(fresh);
             FilterGameList();
-            SetGamesInfo($"This loads about {total} pages from Vimm's Lair, {EstimateText(total)}.");
+            SetGamesInfo($"This loads {EstimateText(total)} from Vimm's Lair.");
 
             var options = _settings.VimmOptions.Copy(); // fixed for this load; a change in the dialog applies to the next one
             var discsApplied = new Dictionary<string, bool>();
-            int page = 0, failedPages = 0, slowDowns = 0, savedSystems = 0, failedInARow = 0;
+            int failedPages = 0, slowDowns = 0, savedSystems = 0, failedInARow = 0;
             try
             {
                 foreach (var slug in slugs)
@@ -548,46 +551,35 @@ namespace XboxImageExtractor.UI
                     int failedHere = 0;
                     foreach (var section in VimmScraper.Sections)
                     {
-                        while (true)
+                        ct.ThrowIfCancellationRequested();
+                        string sectionName = section == "#" ? "numbers" : section;
+                        try
                         {
-                            ct.ThrowIfCancellationRequested();
-                            SetGamesInfo($"Loading {SystemLabel(slug)}, page {page + 1} of {total}...");
-                            try
-                            {
-                                if (section == VimmScraper.Sections[0])
+                            // Page 1 of the first section comes through the filters URL (same single gated request) so Vimm
+                            // remembers the options and the disc setting for the pages that follow. Later pages of the
+                            // section are followed from the pager links.
+                            var result = await VimmScraper.FetchSectionAsync(slug, section, section == VimmScraper.Sections[0], options, ct,
+                                n => SetGamesInfo($"Loading {SystemLabel(slug)}: {sectionName}, page {n}..."),
+                                async ex =>
                                 {
-                                    // The first page comes through the filters URL (same single gated request) so Vimm remembers
-                                    // the options and the disc setting for the pages that follow
-                                    var first = await VimmScraper.FetchFirstPageWithFiltersAsync(slug, options, ct);
-                                    list.AddRange(first.Games);
-                                    discsApplied[slug] = !NeedsDiscConfirmation(slug) || first.DiscsAll;
-                                }
-                                else
-                                {
-                                    var next = await VimmScraper.FetchLetterWithDiscsAsync(section, slug, ct);
-                                    list.AddRange(next.Games);
-                                    // The system counts as "all discs" only if every loaded page confirmed it
-                                    if (NeedsDiscConfirmation(slug) && !next.DiscsAll) discsApplied[slug] = false;
-                                }
-                                slowDowns = 0;
-                                failedInARow = 0;
-                                break;
-                            }
-                            catch (VimmRateLimitedException ex)
-                            {
-                                // Wait and retry only for a short slow-down; a long one stops the browse (countdown + Retry below)
-                                if (ex.RetryAfter > MaxAutoWait || ++slowDowns >= 3) throw; // keep what loaded
-                                await WaitOutSlowDownAsync(ex.RetryAfter, ct);
-                            }
-                            catch (Exception ex) when (ex is not VimmBlockedException && !ct.IsCancellationRequested)
-                            {
-                                failedHere++; // this page could not be read; carry on with the next
-                                // Three pages in a row failing means Vimm is down or blocking us: stop (keeps what loaded)
-                                if (++failedInARow >= 3) throw new HttpRequestException("Three pages in a row could not be loaded.");
-                                break;
-                            }
+                                    // Wait and retry only for a short slow-down; a long one stops the browse (countdown + Retry below)
+                                    if (ex.RetryAfter > MaxAutoWait || ++slowDowns >= 3) return false; // keep what loaded
+                                    await WaitOutSlowDownAsync(ex.RetryAfter, ct);
+                                    return true;
+                                });
+                            list.AddRange(result.Games);
+                            if (section == VimmScraper.Sections[0]) discsApplied[slug] = !NeedsDiscConfirmation(slug) || result.DiscsAll;
+                            // The system counts as "all discs" only if every loaded page confirmed it
+                            else if (NeedsDiscConfirmation(slug) && !result.DiscsAll) discsApplied[slug] = false;
+                            slowDowns = 0;
+                            failedInARow = 0;
                         }
-                        page++;
+                        catch (Exception ex) when (ex is not VimmBlockedException && ex is not VimmRateLimitedException && !ct.IsCancellationRequested)
+                        {
+                            failedHere++; // this section could not be read; carry on with the next
+                            // Three sections in a row failing means Vimm is down or blocking us: stop (keeps what loaded)
+                            if (++failedInARow >= 3) throw new HttpRequestException("Three sections in a row could not be loaded.");
+                        }
                         RebuildPool(fresh);
                         FilterGameList();
                     }
@@ -614,7 +606,7 @@ namespace XboxImageExtractor.UI
                 if (failedPages > 0 && _allGames.Count == 0)
                     SetGamesInfo("Couldn't reach Vimm's Lair.", () => btnLoadGameList.PerformClick(), true);
                 else if (failedPages > 0)
-                    SetGamesInfo($"Couldn't load {failedPages} of the {total} pages. The rest is shown, but the list was not saved for the systems that missed pages." + (discsMissed ? " " + DiscsMissedText : ""), () => btnLoadGameList.PerformClick(), true);
+                    SetGamesInfo($"Couldn't load {failedPages} part{(failedPages == 1 ? "" : "s")} of the list. The rest is shown, but the list was not saved for the systems that missed parts." + (discsMissed ? " " + DiscsMissedText : ""), () => btnLoadGameList.PerformClick(), true);
                 else if (discsMissed)
                     SetGamesInfo(DiscsMissedText);
                 else

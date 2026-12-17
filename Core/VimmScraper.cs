@@ -79,8 +79,9 @@ namespace XboxImageExtractor.Core
             CookieContainer = new System.Net.CookieContainer()
         });
 
-        // One gate for every vimm.net request: one at a time, at least MinGapMs between starts
-        private const int MinGapMs = 2000;
+        // One gate for every vimm.net request: one at a time, at least MinGapMs between starts.
+        // 2 s was too fast for a long run (Vimm answered 429 about every 45 pages), so it is 4 s.
+        public const int MinGapMs = 4000;
         private static readonly TimeSpan DefaultRetryAfter = TimeSpan.FromSeconds(60);
         private static readonly TimeSpan MaxRetryAfter = TimeSpan.FromHours(24); // sanity bound only: the server's own value is kept
         private static readonly SemaphoreSlim _gate = new SemaphoreSlim(1, 1);
@@ -210,6 +211,71 @@ namespace XboxImageExtractor.Core
             string url = $"https://vimm.net/vault/?p=list&action=filters&section={section}&system={system}&countries_all=1{options.ToQuery()}&discs=all";
             string html = await GetHtmlAsync(url, ct);
             return (ParseRows(html, system), ShowsAllDiscs(html));
+        }
+
+        /// <summary>Most pages followed for one section: a safety limit (the biggest section is about 4 pages).</summary>
+        public const int MaxPagesPerSection = 20;
+
+        // The pager's own links: /vault/<system>/<section letter or "number">/?page=N. Nothing else is ever followed.
+        private static readonly Regex PageLinkRegex = new Regex(
+            @"\bhref\s*=\s*[""'](/vault/(Xbox360|Xbox|X360-D)/([A-Z]|number)/\?page=([0-9]{1,3}))[""']",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        /// <summary>The page numbers the pager links to for this system and section (validated hrefs only).</summary>
+        public static List<int> FindPageLinks(string html, string system, string section)
+        {
+            string sec = section == "#" ? "number" : section;
+            var pages = new List<int>();
+            foreach (Match m in PageLinkRegex.Matches(html))
+            {
+                if (m.Groups[2].Value != system || m.Groups[3].Value != sec) continue;
+                if (int.TryParse(m.Groups[4].Value, out int n) && n >= 2 && !pages.Contains(n)) pages.Add(n);
+            }
+            return pages;
+        }
+
+        /// <summary>
+        /// One whole section (a letter, or "#"): page 1, then the "Next" pager links until there are none (at most
+        /// MaxPagesPerSection), every page through the gate. Rows are merged by id and disc. DiscsAll is true only if every
+        /// page confirmed "Discs: All". first = send page 1 through the filters URL (so Vimm remembers the options).
+        /// onPage(n) is told before each page is requested. onRateLimited is asked what to do on a 429: return true to
+        /// retry that page (after waiting), false to give up (the exception is rethrown). Other failures are thrown.
+        /// </summary>
+        public static async Task<(List<VimmGame> Games, bool DiscsAll)> FetchSectionAsync(
+            string system, string section, bool first, VimmFilterOptions options, CancellationToken ct = default,
+            Action<int>? onPage = null, Func<VimmRateLimitedException, Task<bool>>? onRateLimited = null)
+        {
+            if (!SystemSlugs.Contains(system)) throw new ArgumentException("Unknown system.", nameof(system));
+            if (!Sections.Contains(section)) throw new ArgumentException("Unknown section.", nameof(section));
+            string sec = section == "#" ? "number" : section;
+            var games = new List<VimmGame>();
+            var seen = new HashSet<(string, int)>();
+            bool discsAll = true;
+            int page = 1;
+            while (true)
+            {
+                string url = page == 1
+                    ? (first
+                        ? $"https://vimm.net/vault/?p=list&action=filters&section={sec}&system={system}&countries_all=1{options.ToQuery()}&discs=all"
+                        : $"https://vimm.net/vault/?p=list&system={system}&section={sec}")
+                    : $"https://vimm.net/vault/{system}/{sec}/?page={page}";
+                onPage?.Invoke(page);
+                string html;
+                while (true)
+                {
+                    try { html = await GetHtmlAsync(url, ct); break; }
+                    catch (VimmRateLimitedException ex)
+                    {
+                        if (onRateLimited == null || !await onRateLimited(ex)) throw;
+                    }
+                }
+                foreach (var g in ParseRows(html, system))
+                    if (seen.Add((g.Id, g.Disc))) games.Add(g);
+                if (!ShowsAllDiscs(html)) discsAll = false;
+                if (page >= MaxPagesPerSection || !FindPageLinks(html, system, section).Contains(page + 1)) break;
+                page++;
+            }
+            return (games, discsAll);
         }
 
         /// <summary>The list pages of one system: "#" (numbers) then A to Z. 27 pages.</summary>
