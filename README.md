@@ -8,7 +8,7 @@ A Windows app for Xbox 360 and original Xbox modding: open game ISOs, pull files
 
 ## Download
 
-Get the latest version from the **[Releases page](../../releases/latest)**. Unzip it and run `XboxImageExtractor.exe`. There's nothing to install.
+Download **`XboxImageExtractor.exe`** from the **[Releases page](../../releases/latest)** and run it. There's nothing to install or unzip, and it runs on any 64-bit Windows 10 or 11 PC. Each release lists its VirusTotal scan results.
 
 Works on Windows 10 and 11 (64-bit).
 
