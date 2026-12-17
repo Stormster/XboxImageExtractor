@@ -87,7 +87,7 @@ namespace XboxImageExtractor.Core
                         "Downloads", "_xbox_extracted");
                     Directory.CreateDirectory(extractFolder);
 
-                    string destinationPath = GetIsoOutputPath(extractFolder, isoEntry.Key);
+                    string destinationPath = GetIsoOutputPath(extractFolder, isoEntry.Key, archivePath);
 
                     if (!File.Exists(destinationPath) || new FileInfo(destinationPath).Length != isoEntry.Size)
                     {
@@ -143,11 +143,16 @@ namespace XboxImageExtractor.Core
 
         // The entry name comes from the archive: keep a plain file name inside extractFolder
         // (e.g. "a.iso:b.iso" would otherwise write an NTFS alternate data stream).
-        internal static string GetIsoOutputPath(string extractFolder, string? entryKey)
+        // Fallback name comes from the archive file name, so two archives do not share one path.
+        internal static string GetIsoOutputPath(string extractFolder, string? entryKey, string? archivePath = null)
         {
             string name = SafePath.SanitizeFileName(Path.GetFileName(entryKey));
             if (SafePath.TryCombine(extractFolder, name, out string path))
                 return path;
+
+            string fallback = SafePath.SanitizeFileName(Path.GetFileNameWithoutExtension(archivePath));
+            if (fallback.Length > 0 && SafePath.TryCombine(extractFolder, fallback + ".iso", out string fallbackPath))
+                return fallbackPath;
             return Path.Combine(extractFolder, "extracted.iso");
         }
 
