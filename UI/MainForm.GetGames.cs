@@ -460,6 +460,7 @@ namespace XboxImageExtractor.UI
             int systemIndex = cbSystemFilter.SelectedIndex;
             _gamesProblem = false;
             SetGamesInfo($"Searching for '{query}'...");
+            if (direct) lnkSearchDirect.Enabled = false; // one direct search at a time
             try
             {
                 var results = await VimmScraper.SearchGamesAsync(query, SelectedSystemParam, token);
@@ -486,6 +487,10 @@ namespace XboxImageExtractor.UI
             {
                 if (!token.IsCancellationRequested)
                     SetGamesInfo("Couldn't reach Vimm's Lair.", () => _ = RunSearchAsync(direct), true);
+            }
+            finally
+            {
+                if (direct && !IsDisposed) lnkSearchDirect.Enabled = true; // also when cancelled or replaced by a newer search
             }
         }
 
