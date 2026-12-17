@@ -78,31 +78,17 @@ namespace XboxImageExtractor.Core
                         long? totalBytes = response.Content.Headers.ContentLength;
                         prog.TotalBytes = totalBytes ?? 0;
 
-                        // Determine filename from Content-Disposition or fallback.
-                        // Server name is untrusted: keep only a plain file name inside destinationFolder.
-                        string fileName = string.Empty;
-                        string destPath = string.Empty;
-                        string? headerName = response.Content.Headers.ContentDisposition?.FileName;
-                        if (headerName != null)
-                        {
-                            fileName = SafePath.SanitizeFileName(Path.GetFileName(headerName.Trim().Trim('"')));
-                        }
-                        if (!SafePath.TryCombine(destinationFolder, fileName, out destPath))
-                        {
-                            fileName = SafePath.SanitizeFileName(game.Title) + ".7z";
-                            if (!SafePath.TryCombine(destinationFolder, fileName, out destPath))
-                            {
-                                fileName = "download.7z";
-                                destPath = Path.Combine(destinationFolder, fileName);
-                            }
-                        }
-                        prog.FileName = fileName;
+                        // Server name is untrusted: only an archive name is used, and never over an existing file
+                        string fileName = ChooseFileName(response.Content.Headers.ContentDisposition?.FileName, game.Title);
 
-                        // Write to .part and rename only once the whole file has arrived
-                        partPath = destPath + ".part";
+                        // Write to .part and rename only once the whole file has arrived.
+                        // partPath is set only once the .part is ours, so cleanup never deletes another file.
+                        var fs = CreateFreePartFile(destinationFolder, fileName, out string destPath, out string newPartPath);
+                        partPath = newPartPath;
+                        prog.FileName = Path.GetFileName(destPath);
 
+                        using (fs)
                         using (var contentStream = await response.Content.ReadAsStreamAsync(ct))
-                        using (var fs = new FileStream(partPath, FileMode.Create, FileAccess.Write, FileShare.None))
                         {
                             var buffer = new byte[65536]; // 64KB chunks
                             int bytesRead;
@@ -127,8 +113,9 @@ namespace XboxImageExtractor.Core
                         if (totalBytes.HasValue && prog.DownloadedBytes != totalBytes.Value)
                             throw new IOException($"Download incomplete: received {prog.DownloadedBytes} of {totalBytes.Value} bytes.");
 
-                        File.Move(partPath, destPath, overwrite: true);
+                        destPath = MoveToFreeName(newPartPath, destinationFolder, fileName, destPath);
                         partPath = null;
+                        prog.FileName = Path.GetFileName(destPath);
 
                         // Register in tracker
                         MyDownloadsManager.RegisterDownload(destPath);
@@ -162,6 +149,86 @@ namespace XboxImageExtractor.Core
                     File.Delete(partPath);
             }
             catch { } // ignore cleanup fails
+        }
+
+        private static readonly string[] ArchiveExtensions = { ".7z", ".zip", ".rar" };
+        private const int MaxNameTries = 1000;
+
+        // Uses the server's name only if it is a plain .7z/.zip/.rar name; otherwise the game title + ".7z".
+        internal static string ChooseFileName(string? headerName, string? title)
+        {
+            if (headerName != null)
+            {
+                string fromServer = SafePath.SanitizeFileName(Path.GetFileName(headerName.Trim().Trim('"')));
+                if (SafePath.IsSafeName(fromServer)
+                    && Path.GetFileNameWithoutExtension(fromServer).Length > 0
+                    && ArchiveExtensions.Contains(Path.GetExtension(fromServer), StringComparer.OrdinalIgnoreCase))
+                    return fromServer;
+            }
+
+            string stem = SafePath.SanitizeFileName(title);
+            string fromTitle = stem + ".7z";
+            return stem.Length > 0 && SafePath.IsSafeName(fromTitle) ? fromTitle : "download.7z";
+        }
+
+        // "x.7z" for n = 0, then "x (1).7z", "x (2).7z", ...
+        private static string NumberedName(string fileName, int n) =>
+            n == 0 ? fileName : $"{Path.GetFileNameWithoutExtension(fileName)} ({n}){Path.GetExtension(fileName)}";
+
+        private static bool PathTaken(string path) => File.Exists(path) || Directory.Exists(path);
+
+        // Creates "<name>.part" for the first numbered name whose file and .part are both free.
+        // CreateNew never truncates an existing file.
+        internal static FileStream CreateFreePartFile(string folder, string fileName, out string destPath, out string partPath)
+        {
+            for (int n = 0; n < MaxNameTries; n++)
+            {
+                if (!SafePath.TryCombine(folder, NumberedName(fileName, n), out string candidate)) continue;
+                string part = candidate + ".part";
+                if (PathTaken(candidate) || PathTaken(part)) continue;
+                try
+                {
+                    var fs = new FileStream(part, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                    destPath = candidate;
+                    partPath = part;
+                    return fs;
+                }
+                catch (IOException) when (PathTaken(part))
+                {
+                    // Someone created it just now: try the next number
+                }
+            }
+            throw new IOException("Could not find a free file name in the download folder.");
+        }
+
+        private static bool TryMove(string from, string to)
+        {
+            if (PathTaken(to)) return false;
+            try
+            {
+                File.Move(from, to, overwrite: false);
+                return true;
+            }
+            catch (IOException) when (PathTaken(to))
+            {
+                return false; // taken just now
+            }
+        }
+
+        // Renames the finished .part. If its name was taken during the download, uses the next
+        // free number instead of replacing that file.
+        internal static string MoveToFreeName(string partPath, string folder, string fileName, string destPath)
+        {
+            if (TryMove(partPath, destPath)) return destPath;
+            for (int n = 1; n < MaxNameTries; n++)
+            {
+                if (!SafePath.TryCombine(folder, NumberedName(fileName, n), out string target)) continue;
+                // Skip names another download is still writing
+                string otherPart = target + ".part";
+                if (PathTaken(otherPart) && !string.Equals(otherPart, partPath, StringComparison.OrdinalIgnoreCase)) continue;
+                if (TryMove(partPath, target)) return target;
+            }
+            throw new IOException("Could not find a free file name for the finished download.");
         }
 
         private static (string MediaId, string DownloadUrl) ExtractDownloadInfo(string html)
