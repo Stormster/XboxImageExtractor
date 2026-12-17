@@ -39,6 +39,8 @@ namespace XboxImageExtractor.Core
                     throw new InvalidDataException("Valid GDFX header could not be found in the provided ISO.");
 
                 PartitionBaseOffset = MainSectorOffset - 0x10000;
+                if (PartitionBaseOffset < 0)
+                    throw new InvalidDataException($"Unsupported image layout: the Xbox header was found at offset 0x{MainSectorOffset:X}, too close to the start of the file.");
 
                 _fileStream.Position = MainSectorOffset;
                 // Ominięcie magic string z nagłówka
@@ -56,7 +58,9 @@ namespace XboxImageExtractor.Core
                     AbsoluteOffset = PartitionBaseOffset + ((long)rootDirSector * SectorSize)
                 };
 
-                ReadDirectory(RootDirectory);
+                // Directory sectors already read, across the whole tree (stops loops in corrupt ISOs)
+                var visitedSectors = new HashSet<uint> { rootDirSector };
+                ReadDirectory(RootDirectory, visitedSectors, 0);
             });
         }
         
@@ -124,30 +128,38 @@ namespace XboxImageExtractor.Core
             return true;
         }
 
-        private void ReadDirectory(GdfxEntry directory)
+        private const int MaxDirectoryDepth = 64;
+        private const int EntryHeaderSize = 14; // left, right, sector, size, attributes, name length
+
+        private void ReadDirectory(GdfxEntry directory, HashSet<uint> visitedSectors, int depth)
         {
             if (directory.Size <= 0 || directory.Size > 1024 * 1024 * 10) return; // Zabezpieczenie przed śmieciami w ISO (Katalogi są zawsze małe)
-            
+            if (directory.AbsoluteOffset < 0 || directory.AbsoluteOffset + directory.Size > _fileStream.Length) return; // Table past end of image
+
             // Parsuj strukturę drzewa binarnego bieżącego folderu z wykorzystaniem przeliczonego offsetu absolutnego
-            List<GdfxEntry> entries = ParseDirectoryTree(directory.AbsoluteOffset);
-            
+            List<GdfxEntry> entries = ParseDirectoryTree(directory.AbsoluteOffset, directory.Size);
+
             foreach(var entry in entries)
             {
-                if (entry.IsDirectory && entry.StartSector != directory.StartSector && entry.Size > 0)
+                if (entry.IsDirectory && entry.Size > 0)
                 {
-                    ReadDirectory(entry);
-                    DirectoryCount++;
+                    // Skip directories already read anywhere in the tree, or nested too deep
+                    if (depth < MaxDirectoryDepth && visitedSectors.Add(entry.StartSector))
+                    {
+                        ReadDirectory(entry, visitedSectors, depth + 1);
+                        DirectoryCount++;
+                    }
                 }
                 else
                 {
                     FileCount++;
                 }
             }
-            
+
             directory.Children = entries;
         }
 
-        private List<GdfxEntry> ParseDirectoryTree(long directoryBaseOffset)
+        private List<GdfxEntry> ParseDirectoryTree(long directoryBaseOffset, uint directorySize)
         {
             var entries = new List<GdfxEntry>();
             var queue = new Queue<long>();
@@ -163,7 +175,11 @@ namespace XboxImageExtractor.Core
                     continue;
                     
                 visited.Add(relativeOffset);
-                
+
+                // Entry header must lie inside the directory table
+                if (relativeOffset + EntryHeaderSize > directorySize)
+                    continue;
+
                 _fileStream.Position = directoryBaseOffset + relativeOffset;
                 
                 ushort leftIndex = _reader.ReadUInt16();
@@ -175,7 +191,8 @@ namespace XboxImageExtractor.Core
                 
                 if (nameLength == 0 || nameLength == 255) continue; // Garbage / EOF
                 if (startSector == 0 && size == 0 && nameLength == 0) continue;
-                
+                if (relativeOffset + EntryHeaderSize + nameLength > directorySize) continue; // Name runs past the table
+
                 byte[] nameBytes = _reader.ReadBytes(nameLength);
                 
                 var entry = new GdfxEntry
