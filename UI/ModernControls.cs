@@ -177,7 +177,7 @@ namespace XboxImageExtractor.UI
             _glyph = glyph;
             Font = new Font("Segoe UI", 10f);
             Dock = DockStyle.Top;
-            Height = 40;
+            Height = Dp(40);
             TabStop = true;
         }
 
@@ -240,8 +240,8 @@ namespace XboxImageExtractor.UI
         {
             Text = text;
             Primary = primary;
-            Height = 32;
-            Padding = new Padding(14, 0, 14, 0);
+            Height = Dp(32);
+            Padding = new Padding(Dp(14), 0, Dp(14), 0);
         }
 
         public override Size GetPreferredSize(Size proposedSize)

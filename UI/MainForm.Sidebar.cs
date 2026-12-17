@@ -24,17 +24,17 @@ namespace XboxImageExtractor.UI
 
         private Panel BuildSidebar()
         {
-            sidebar = new Panel { Dock = DockStyle.Left, Width = 200, BackColor = Theme.SidebarBack };
+            sidebar = new Panel { Dock = DockStyle.Left, Width = Dp(200), BackColor = Theme.SidebarBack };
 
             // App name at the top, small, with the app's own icon
-            var header = new Panel { Dock = DockStyle.Top, Height = 56, BackColor = Theme.SidebarBack };
-            var appIcon = new PictureBox { Size = new Size(20, 20), Location = new Point(20, 18), SizeMode = PictureBoxSizeMode.Zoom };
+            var header = new Panel { Dock = DockStyle.Top, Height = Dp(56), BackColor = Theme.SidebarBack };
+            var appIcon = new PictureBox { Size = new Size(Dp(20), Dp(20)), Location = new Point(Dp(20), Dp(18)), SizeMode = PictureBoxSizeMode.Zoom };
             try { if (Icon != null) appIcon.Image = new Icon(Icon, 32, 32).ToBitmap(); } catch (Exception) { } // only looks
             var appName = new Label
             {
                 Text = "Xbox Image Extractor",
                 AutoSize = true,
-                Location = new Point(48, 19),
+                Location = new Point(Dp(48), Dp(19)),
                 Font = new Font("Segoe UI Semibold", 9.5f),
                 ForeColor = Theme.MutedText
             };
@@ -55,7 +55,7 @@ namespace XboxImageExtractor.UI
                 foreach (var nav in _navButtons)
                 {
                     nav.SetBounds(0, y, navList.ClientSize.Width, nav.Height);
-                    y += nav.Height + 2;
+                    y += nav.Height + Dp(2);
                 }
             };
 

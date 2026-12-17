@@ -60,7 +60,7 @@ namespace XboxImageExtractor.UI
                 ForeColor = Theme.Text,
                 Margin = new Padding(0, 0, 0, 14)
             };
-            var btnOpenEmpty = new FlatButton("Open a game\u2026", primary: true) { AutoSize = true, Anchor = AnchorStyles.None, MinimumSize = new Size(160, 36) };
+            var btnOpenEmpty = new FlatButton("Open a game\u2026", primary: true) { AutoSize = true, Anchor = AnchorStyles.None, MinimumSize = new Size(Dp(160), Dp(36)) };
             btnOpenEmpty.Click += async (s, e) => await OpenGameFromDialogAsync();
             var emptyHint = new Label
             {
@@ -97,7 +97,7 @@ namespace XboxImageExtractor.UI
             gameLoadedPanel = new Panel { Dock = DockStyle.Fill, BackColor = Theme.PageBack, Visible = false };
 
             // Header: name, Xbox 360 / Original Xbox, size and counts, Title ID and Media ID
-            gameHeader = new Panel { Dock = DockStyle.Top, Height = 90, BackColor = Theme.PageBack };
+            gameHeader = new Panel { Dock = DockStyle.Top, Height = Dp(90), BackColor = Theme.PageBack };
             lblGameName = new Label { AutoSize = false, AutoEllipsis = true, Font = new Font("Segoe UI Semibold", 16f), ForeColor = Theme.Text, UseMnemonic = false };
             pillGameKind = new PillLabel { Text = "Xbox 360" };
             lblGameDetails = new Label { AutoSize = true, ForeColor = Theme.MutedText, Font = new Font("Segoe UI", 9.5f) };
@@ -136,8 +136,8 @@ namespace XboxImageExtractor.UI
             var toolbar = new TableLayoutPanel
             {
                 Dock = DockStyle.Top,
-                Height = 48,
-                Padding = new Padding(24, 0, 24, 14),
+                Height = Dp(48),
+                Padding = new Padding(Dp(24), 0, Dp(24), Dp(14)),
                 BackColor = Theme.PageBack,
                 ColumnCount = 5,
                 RowCount = 1
@@ -154,13 +154,13 @@ namespace XboxImageExtractor.UI
             var topDivider = new Panel { Dock = DockStyle.Top, Height = 1, BackColor = Theme.Divider };
 
             // Tree and file list. The splitter keeps its share of the width when the window is resized.
-            splitContainer = new SplitContainer { Dock = DockStyle.Fill, FixedPanel = FixedPanel.None, SplitterWidth = 4, BackColor = Theme.PageBack };
+            splitContainer = new SplitContainer { Dock = DockStyle.Fill, FixedPanel = FixedPanel.None, SplitterWidth = Dp(4), BackColor = Theme.PageBack };
             splitContainer.Panel1.BackColor = Theme.PageBack;
             splitContainer.Panel2.BackColor = Theme.PageBack;
-            splitContainer.Panel1.Padding = new Padding(12, 6, 0, 0);
+            splitContainer.Panel1.Padding = new Padding(Dp(12), Dp(6), 0, 0);
             splitContainer.Resize += (s, e) => { if (!_treeWidthSet) SetTreeWidth(); };
 
-            var fileIcons = Theme.FileIcons(20);
+            var fileIcons = Theme.FileIcons(Dp(20));
             treeView = new TreeView
             {
                 Dock = DockStyle.Fill,
@@ -169,7 +169,7 @@ namespace XboxImageExtractor.UI
                 ShowLines = false,
                 FullRowSelect = true,
                 HotTracking = true,
-                ItemHeight = 26,
+                ItemHeight = Dp(26),
                 ImageList = fileIcons,
                 ImageKey = "folder",
                 SelectedImageKey = "folder"
@@ -233,7 +233,7 @@ namespace XboxImageExtractor.UI
             var caption = new Label { Text = name, AutoSize = true, ForeColor = Theme.MutedText, Font = new Font("Segoe UI", 9.5f), Margin = new Padding(row.Controls.Count == 0 ? 0 : 18, 5, 4, 0) };
             var value = new Label { Text = "", AutoSize = true, ForeColor = Theme.Text, Font = new Font("Segoe UI Semibold", 9.5f), Margin = new Padding(0, 5, 6, 0) };
             _tips.SetToolTip(caption, tip);
-            var copy = new FlatButton("Copy") { AutoSize = false, Size = new Size(52, 26), Font = new Font("Segoe UI", 8.5f), Margin = new Padding(0, 1, 0, 0) };
+            var copy = new FlatButton("Copy") { AutoSize = false, Size = new Size(Dp(52), Dp(26)), Font = new Font("Segoe UI", 8.5f), Margin = new Padding(0, Dp(1), 0, 0) };
             _tips.SetToolTip(copy, "Copy " + name + " to the clipboard");
             copy.Click += async (s, e) =>
             {
