@@ -1700,6 +1700,7 @@ namespace XboxImageExtractor.UI
                 if (fbd.ShowDialog() == DialogResult.OK)
                 {
                     _settings.LastExtractFolder = fbd.SelectedPath;
+                    if (!CheckRemovableTarget(fbd.SelectedPath, targetEntry)) return; // a USB stick that is too small or can't hold the files
                     BeginBusy(false);
                     try
                     {
@@ -1710,8 +1711,8 @@ namespace XboxImageExtractor.UI
                         // Add wrapping folder if user simply selects a root drive letter (e.g. D:\)
                         if (Path.GetPathRoot(destinationFolder) == destinationFolder)
                         {
-                            string gameName = Path.GetFileNameWithoutExtension(srcPath);
-                            if (string.IsNullOrEmpty(gameName)) gameName = "XboxGame";
+                            // Xbox FATX allows 42 characters at most, so the folder name is shortened
+                            string gameName = FatxFolderName(srcPath.StartsWith(@"\\.\") ? "" : Path.GetFileNameWithoutExtension(srcPath));
                             destinationFolder = Path.Combine(destinationFolder, gameName);
                             Directory.CreateDirectory(destinationFolder); // Ensure the wrapping folder is created on the pendrive
                         }
@@ -1726,8 +1727,11 @@ namespace XboxImageExtractor.UI
                         currentFileNameLabel.Text = $"Finished in: {timer.Elapsed.TotalSeconds:F1}s";
                         if (skipped > 0)
                             MessageBox.Show($"Extracted, but {skipped} files were skipped because their names aren't safe to write on Windows.", "Extraction Warning", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                        else
-                            MessageBox.Show($"Extraction successfully completed.\nDuration: {timer.Elapsed.TotalSeconds:F1} seconds", "Success", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                        else if (MessageBox.Show($"Extraction finished in {timer.Elapsed.TotalSeconds:F1} seconds. Open the folder?", "Extraction Finished", MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes)
+                        {
+                            try { Process.Start(new ProcessStartInfo(destinationFolder) { UseShellExecute = true }); }
+                            catch (Exception) { } // no folder window is not worth an error box
+                        }
                     }
                     catch (OperationCanceledException)
                     {
@@ -1746,6 +1750,61 @@ namespace XboxImageExtractor.UI
                     }
                 }
             }
+        }
+
+        // Folder name for the game on a drive root: the ISO name without (region) and [tag] groups,
+        // only characters Xbox FATX allows, at most 42 long; "Game" if nothing is left
+        private static string FatxFolderName(string isoName)
+        {
+            // Bracketed tags like (World) or (En,Ja,Fr) go; "(Disc 2)" stays so two discs don't share a folder
+            string name = System.Text.RegularExpressions.Regex.Replace(isoName,
+                @"\s*(\((?!\s*(?:disc|disk|cd)\s*\d)[^)]*\)|\[[^\]]*\])", "", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            const string allowed = " !#$%&'()-.@[]^_`{}~";
+            var sb = new System.Text.StringBuilder();
+            foreach (char c in name)
+                if (char.IsAsciiLetterOrDigit(c) || allowed.Contains(c)) sb.Append(c);
+            string result = sb.ToString().Trim();
+            if (result.Length > 42) result = result.Substring(0, 42);
+            result = result.TrimEnd(' ', '.'); // Windows can't make folders that end in a space or dot
+            return result.Length == 0 ? "Game" : result;
+        }
+
+        private static long MaxFileSize(GdfxEntry entry)
+        {
+            if (!entry.IsDirectory) return entry.Size;
+            long max = 0;
+            foreach (var child in entry.Children)
+                if (child.Name != ".." && child.Name != ".") max = Math.Max(max, MaxFileSize(child));
+            return max;
+        }
+
+        // Before extracting to a removable drive: enough free space, and no file too big for FAT32.
+        // Shows the reason and returns false if it won't work; other drives are not checked here.
+        private bool CheckRemovableTarget(string destination, GdfxEntry entry)
+        {
+            try
+            {
+                var drive = new DriveInfo(Path.GetPathRoot(destination)!);
+                if (drive.DriveType != DriveType.Removable || !drive.IsReady) return true;
+
+                long needed = entry.IsDirectory ? SumFileSizes(entry) : entry.Size;
+                long free = drive.AvailableFreeSpace;
+                if (free < needed)
+                {
+                    MessageBox.Show($"There is not enough room on drive {drive.Name}. The files need {FormatBytes(needed)}, but only {FormatBytes(free)} is free.\n\nFree up some space or use a bigger USB stick.", "Not Enough Space", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return false;
+                }
+                if (string.Equals(drive.DriveFormat, "FAT32", StringComparison.OrdinalIgnoreCase) && MaxFileSize(entry) >= 4L * 1024 * 1024 * 1024)
+                {
+                    MessageBox.Show($"Drive {drive.Name} is formatted as FAT32, which can't hold a single file of 4 GB or more, and this game has one.\n\nUse a drive formatted as exFAT or NTFS, or extract to a folder on your PC instead.", "File Too Big for FAT32", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return false;
+                }
+            }
+            catch (Exception ex) when (ex is IOException || ex is ArgumentException || ex is UnauthorizedAccessException)
+            {
+                // Can't read the drive: go on, the copy will fail clearly if it is full
+            }
+            return true;
         }
 
         // The entry picked in the visible ISO tab and the archive it belongs to; (null, null) if nothing is picked.
