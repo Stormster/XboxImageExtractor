@@ -122,10 +122,12 @@ namespace XboxImageExtractor.Core
                 isoStream.Position = startOffset;
                 
                 bool completed = false;
+                bool opened = false; // true once the destination file is ours (the constructor didn't throw)
                 try
                 {
                 using (var destStream = new FileStream(currentDestPath, FileMode.Create, FileAccess.Write, FileShare.None, BufferSize, useAsync: true))
                 {
+                    opened = true;
                     byte[] buffer = new byte[BufferSize];
                     long bytesRemaining = entry.Size;
 
@@ -160,7 +162,7 @@ namespace XboxImageExtractor.Core
                 finally
                 {
                     // On cancel or error, remove only the partial file being written
-                    if (!completed)
+                    if (opened && !completed)
                     {
                         try { File.Delete(currentDestPath); } catch { }
                     }
