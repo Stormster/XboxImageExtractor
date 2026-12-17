@@ -783,11 +783,12 @@ namespace XboxImageExtractor.UI
             if (_settings.Width >= MinimumSize.Width && _settings.Height >= MinimumSize.Height)
             {
                 var saved = new Rectangle(_settings.Left, _settings.Top, _settings.Width, _settings.Height);
-                // Only use the saved spot if enough of the window would be on a connected screen
+                // Only use the saved spot if the title bar (top 30 px) would be reachable on a connected screen
+                var titleBar = new Rectangle(saved.Left, saved.Top, saved.Width, 30);
                 bool visible = Screen.AllScreens.Any(sc =>
                 {
-                    var inter = Rectangle.Intersect(sc.WorkingArea, saved);
-                    return inter.Width >= 100 && inter.Height >= 50;
+                    var inter = Rectangle.Intersect(sc.WorkingArea, titleBar);
+                    return inter.Width >= 100 && inter.Height >= 30;
                 });
                 if (visible)
                 {
