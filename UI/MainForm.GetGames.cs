@@ -141,11 +141,18 @@ namespace XboxImageExtractor.UI
                 MultiSelect = false
             };
             lvGames.Columns.Add("Title", 360);
-            lvGames.Columns.Add("System", 130);
+            lvGames.Columns.Add("System", 120);
             lvGames.Columns.Add("Type", 60);
-            lvGames.Columns.Add("Region", 140);
+            lvGames.Columns.Add("Region", 130);
             lvGames.Columns.Add("Version", 60);
             lvGames.Columns.Add("Disc", 45);
+            // Title takes whatever width the other columns leave, so nothing is cut off at the right edge
+            lvGames.ClientSizeChanged += (s, e) =>
+            {
+                int others = 0;
+                for (int i = 1; i < lvGames.Columns.Count; i++) others += lvGames.Columns[i].Width;
+                lvGames.Columns[0].Width = Math.Max(180, lvGames.ClientSize.Width - others - 4);
+            };
             // The Disc column sorts as a number (blank = disc 1); the others as text
             _gamesSorter = new ListViewSorter(lvGames, (item, col) => col == 5 ? (IComparable)(item.Tag is VimmGame g ? g.Disc : 1) : item.SubItems[col].Text);
             lvGames.MouseDoubleClick += (s, e) => { if (lvGames.GetItemAt(e.X, e.Y) != null) OpenSelectedOnVimm(); };
