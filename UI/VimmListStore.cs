@@ -20,6 +20,8 @@ namespace XboxImageExtractor.UI
 
     internal static class VimmListStore
     {
+        private const long MaxFileBytes = 20L * 1024 * 1024;
+
         private static string PathFor(string slug) => Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "XboxImageExtractor", $"vimm-{slug}.json");
@@ -30,7 +32,9 @@ namespace XboxImageExtractor.UI
             if (!VimmScraper.SystemSlugs.Contains(slug)) return null;
             try
             {
-                var list = JsonSerializer.Deserialize<SavedGameList>(File.ReadAllText(PathFor(slug)));
+                var file = new FileInfo(PathFor(slug));
+                if (!file.Exists || file.Length > MaxFileBytes) return null; // far bigger than any real list: ignore it
+                var list = JsonSerializer.Deserialize<SavedGameList>(File.ReadAllText(file.FullName));
                 if (list == null || list.System != slug || list.Games == null) return null;
                 list.Games = list.Games
                     .Where(g => g != null && Regex.IsMatch(g.Id ?? "", @"\A[0-9]{1,9}\z") && !string.IsNullOrWhiteSpace(g.Title) && g.System == slug)
