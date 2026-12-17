@@ -44,6 +44,8 @@ namespace XboxImageExtractor.UI
         private CancellationTokenSource? _browseCts; // running "Browse full list"
         private ListViewSorter _gamesSorter;
         private List<VimmGame> _allGames = new List<VimmGame>();   // everything we know locally
+        private readonly Dictionary<string, SavedGameList> _savedLists = new(); // saved full lists by system, loaded at startup
+        private Label lblListSaved;                                  // "Game list saved <date>."
         private List<VimmGame>? _searchResults;                      // answer of the last search sent to Vimm (null: showing the local list)
 
         private string[] SelectedSlugs => SystemChoices[Math.Max(0, cbSystemFilter.SelectedIndex)].Slugs;
@@ -65,7 +67,7 @@ namespace XboxImageExtractor.UI
             cbSystemFilter = new ComboBox { Width = 140, DropDownStyle = ComboBoxStyle.DropDownList };
             cbSystemFilter.Items.AddRange(SystemChoices.Select(c => (object)c.Label).ToArray());
             cbSystemFilter.SelectedIndex = 0;
-            cbSystemFilter.SelectedIndexChanged += (s, e) => OnSearchInputChanged();
+            cbSystemFilter.SelectedIndexChanged += (s, e) => { UpdateListStatus(); OnSearchInputChanged(); };
 
             var lblSearch = new Label { Text = "Search:", Margin = new Padding(15, 8, 3, 3), AutoSize = true };
             txtSearchGames = new TextBox { Width = 230, PlaceholderText = "Type a game name..." };
@@ -87,6 +89,7 @@ namespace XboxImageExtractor.UI
             btnLoadGameList.Click += BtnLoadGameList_Click;
 
             btnOpenOnVimm = new Button { Text = "Open on Vimm's Lair", Width = 150, Height = 28, Enabled = false };
+            _tips.SetToolTip(btnLoadGameList, "Loads Vimm's whole list for the chosen system, one page at a time, so searching needs no further requests.");
             _tips.SetToolTip(btnOpenOnVimm, "Opens the game's page on Vimm's Lair in your web browser. You download it there.");
             btnOpenOnVimm.Click += (s, e) => OpenSelectedOnVimm();
 
@@ -115,6 +118,8 @@ namespace XboxImageExtractor.UI
             pnlGamesTop.Controls.Add(txtSearchGames);
             pnlGamesTop.Controls.Add(btnLoadGameList);
             pnlGamesTop.Controls.Add(btnOpenOnVimm);
+            lblListSaved = new Label { AutoSize = true, MaximumSize = new Size(640, 0), Margin = new Padding(15, 8, 3, 3), ForeColor = SystemColors.GrayText };
+            pnlGamesTop.Controls.Add(lblListSaved);
 
             lblGamesInfo = new Label { AutoSize = true, MaximumSize = new Size(640, 0), Margin = new Padding(3, 6, 3, 3), Text = EmptyGamesText };
             btnGamesRetry = new Button { Text = "Retry", AutoSize = true, Visible = false };
@@ -127,9 +132,12 @@ namespace XboxImageExtractor.UI
             pnlGamesInfo.Controls.Add(btnGamesOpenBrowser);
 
             tab.Padding = new Padding(10);
+            LoadSavedLists(); // from disk, no network
             tab.Controls.Add(lvGames);
             tab.Controls.Add(pnlGamesInfo);
             tab.Controls.Add(pnlGamesTop);
+            UpdateListStatus();
+            FilterGameList();
             return tab;
         }
 
@@ -205,8 +213,57 @@ namespace XboxImageExtractor.UI
                 _searchDebounceTimer.Start();
         }
 
-        // Is there a saved full list for every system the System box covers? (part 4 fills this in)
-        private bool IsCoveredBySavedList() => false;
+        // Is there a saved full list for every system the System box covers?
+        private bool IsCoveredBySavedList() => SelectedSlugs.All(_savedLists.ContainsKey);
+
+        private void LoadSavedLists()
+        {
+            foreach (var slug in VimmScraper.SystemSlugs)
+            {
+                var list = VimmListStore.Load(slug);
+                if (list != null) _savedLists[slug] = list;
+            }
+            RebuildPool(null);
+        }
+
+        // _allGames = the saved lists, with the games of a running fetch laid over them
+        private void RebuildPool(Dictionary<string, List<VimmGame>>? fresh)
+        {
+            var pool = new Dictionary<string, VimmGame>();
+            foreach (var slug in VimmScraper.SystemSlugs)
+            {
+                if (fresh != null && fresh.TryGetValue(slug, out var list))
+                    foreach (var g in list) pool[g.Id] = g;
+                if (_savedLists.TryGetValue(slug, out var saved))
+                    foreach (var g in saved.Games) pool.TryAdd(g.Id, g);
+            }
+            _allGames = pool.Values.OrderBy(g => g.Title, StringComparer.OrdinalIgnoreCase).ToList();
+        }
+
+        // "Game list saved <date>." for the chosen system, and Browse becomes Refresh once it is saved
+        private void UpdateListStatus()
+        {
+            if (lblListSaved == null || btnLoadGameList == null) return;
+            var slugs = SelectedSlugs;
+            var saved = slugs.Where(_savedLists.ContainsKey).ToList();
+            if (saved.Count == slugs.Length)
+            {
+                var oldest = saved.Min(sl => _savedLists[sl].SavedUtc);
+                bool old = saved.Any(sl => _savedLists[sl].IsOld);
+                lblListSaved.Text = $"Game list saved {oldest.ToLocalTime():MMM d, yyyy}." + (old ? " It is more than 2 weeks old, so new games may be missing." : "");
+            }
+            else if (saved.Count == 0)
+                lblListSaved.Text = "No saved game list yet. Browse the full list once and searching will not need Vimm's Lair.";
+            else
+                lblListSaved.Text = $"Saved for {string.Join(", ", saved.Select(SystemLabel))}; not yet for {string.Join(", ", slugs.Except(saved).Select(SystemLabel))}.";
+            if (_browseCts == null) btnLoadGameList.Text = saved.Count == slugs.Length ? "Refresh list" : "Browse full list";
+        }
+
+        private static string EstimateText(int pages)
+        {
+            int minutes = (int)Math.Round(pages * 2 / 60.0); // 2 seconds between requests
+            return minutes <= 1 ? "about a minute" : $"about {minutes} minutes";
+        }
 
         private async Task RunSearchAsync()
         {
@@ -248,7 +305,7 @@ namespace XboxImageExtractor.UI
             }
         }
 
-        // Starts the full-list fetch; while it runs the same button cancels it
+        // Starts the full-list fetch (or refresh); while it runs the same button cancels it
         private async void BtnLoadGameList_Click(object? sender, EventArgs e)
         {
             if (_browseCts != null)
@@ -258,39 +315,78 @@ namespace XboxImageExtractor.UI
                 btnLoadGameList.Text = "Cancelling...";
                 return;
             }
+            var slugs = SelectedSlugs;
+            int total = slugs.Length * VimmScraper.Sections.Length;
+            var ask = MessageBox.Show($"This loads about {total} pages from Vimm's Lair, {EstimateText(total)}.\n\nVimm only allows one page every couple of seconds, so it goes slowly. You can cancel any time.",
+                "Load the full list", MessageBoxButtons.OKCancel, MessageBoxIcon.Information);
+            if (ask != DialogResult.OK) return;
+
             var cts = _browseCts = new CancellationTokenSource();
             var ct = cts.Token;
             btnLoadGameList.Text = "Cancel";
             _searchDebounceTimer.Stop();
             _searchCts?.Cancel();
-            txtSearchGames.Clear();
+            txtSearchGames.Clear(); // the list is shown, not a search
             _searchResults = null;
-            _allGames.Clear();
+            var fresh = new Dictionary<string, List<VimmGame>>();
+            RebuildPool(fresh);
             FilterGameList();
-            SetGamesInfo("Loading the full list...");
+            SetGamesInfo($"This loads about {total} pages from Vimm's Lair, {EstimateText(total)}.");
 
-            var progress = new Progress<string>(s => { if (!IsDisposed && _browseCts == cts) SetGamesInfo(s); });
-            var gamesFound = new Progress<List<VimmGame>>(batch =>
-            {
-                _allGames.AddRange(batch);
-                _allGames = _allGames.GroupBy(g => g.Id).Select(g => g.First()).OrderBy(g => g.Title).ToList();
-                FilterGameList();
-            });
+            int page = 0, failedPages = 0, slowDowns = 0, savedSystems = 0;
             try
             {
-                var failed = new List<string>();
-                foreach (var slug in SelectedSlugs)
-                    failed.AddRange(await VimmScraper.ScrapeGamesAsync(slug, progress, gamesFound, ct));
-                if (failed.Count > 0 && _allGames.Count == 0)
+                foreach (var slug in slugs)
+                {
+                    var list = fresh[slug] = new List<VimmGame>();
+                    int failedHere = 0;
+                    foreach (var section in VimmScraper.Sections)
+                    {
+                        while (true)
+                        {
+                            ct.ThrowIfCancellationRequested();
+                            SetGamesInfo($"Loading {SystemLabel(slug)}, page {page + 1} of {total}...");
+                            try
+                            {
+                                list.AddRange(await VimmScraper.FetchLetterAsync(section, slug, ct));
+                                slowDowns = 0;
+                                break;
+                            }
+                            catch (VimmRateLimitedException ex)
+                            {
+                                if (++slowDowns >= 3) throw; // gave up: keep what loaded
+                                await WaitOutSlowDownAsync(ex.RetryAfter, ct);
+                            }
+                            catch (Exception ex) when (ex is not VimmBlockedException && !ct.IsCancellationRequested)
+                            {
+                                failedHere++; // this page could not be read; carry on with the next
+                                break;
+                            }
+                        }
+                        page++;
+                        RebuildPool(fresh);
+                        FilterGameList();
+                    }
+                    failedPages += failedHere;
+                    if (failedHere == 0 && list.Count > 0)
+                    {
+                        var saved = new SavedGameList { System = slug, SavedUtc = DateTime.UtcNow, Games = list.GroupBy(g => g.Id).Select(g => g.First()).ToList() };
+                        if (VimmListStore.Save(saved)) { _savedLists[slug] = saved; savedSystems++; }
+                        else _savedLists[slug] = saved; // still used this session
+                        fresh.Remove(slug);
+                        RebuildPool(fresh);
+                    }
+                }
+                if (failedPages > 0 && _allGames.Count == 0)
                     SetGamesInfo("Couldn't reach Vimm's Lair.", () => btnLoadGameList.PerformClick(), true);
-                else if (failed.Count > 0)
-                    SetGamesInfo($"Couldn't load some of the list ({failed.Count} pages).", () => btnLoadGameList.PerformClick(), true);
+                else if (failedPages > 0)
+                    SetGamesInfo($"Couldn't load {failedPages} of the {total} pages. The rest is shown, but the list was not saved for the systems that missed pages.", () => btnLoadGameList.PerformClick(), true);
                 else
-                    SetGamesInfo($"Loaded {_allGames.Count} games.");
+                    SetGamesInfo($"Loaded {_allGames.Count} games and saved the list.");
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
-                SetGamesInfo($"Cancelled. {_allGames.Count} games loaded so far.");
+                SetGamesInfo($"Cancelled. {_allGames.Count} games loaded so far; an unfinished list is not saved.");
             }
             catch (VimmRateLimitedException ex)
             {
@@ -310,10 +406,24 @@ namespace XboxImageExtractor.UI
                 cts.Dispose();
                 if (!IsDisposed)
                 {
+                    RebuildPool(fresh); // partial games of unfinished systems stay visible
                     FilterGameList();
                     btnLoadGameList.Enabled = true;
-                    btnLoadGameList.Text = "Browse full list";
+                    UpdateListStatus();
                 }
+            }
+        }
+
+        // "Continuing in N s..." while Vimm's slow-down time runs out; cancellable
+        private async Task WaitOutSlowDownAsync(TimeSpan wait, CancellationToken ct)
+        {
+            var due = DateTime.UtcNow + wait;
+            while (true)
+            {
+                int left = (int)Math.Ceiling((due - DateTime.UtcNow).TotalSeconds);
+                if (left <= 0) return;
+                SetGamesInfo($"Vimm's Lair asked us to slow down. Continuing in {left} s...");
+                await Task.Delay(1000, ct);
             }
         }
 

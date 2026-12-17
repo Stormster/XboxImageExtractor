@@ -131,44 +131,9 @@ namespace XboxImageExtractor.Core
             }
         }
 
-        /// <summary>
-        /// Load all games from A-Z using the ?p=list API endpoint (not the JS-rendered pages).
-        /// Reports each letter batch incrementally. Returns the letters that couldn't be loaded.
-        /// </summary>
-        public static async Task<List<string>> ScrapeGamesAsync(string system, IProgress<string> progress, IProgress<List<VimmGame>> gamesFound, CancellationToken ct = default)
-        {
-            string[] letters = { "#", "A","B","C","D","E","F","G","H","I","J","K","L","M","N","O","P","Q","R","S","T","U","V","W","X","Y","Z" };
-
-            var failedLetters = new List<string>();
-            foreach (var letter in letters)
-            {
-                ct.ThrowIfCancellationRequested();
-                progress?.Report($"Fetching {system} games: letter '{letter}'...");
-
-                try
-                {
-                    var games = await FetchLetterAsync(letter, system, ct);
-                    if (games.Count > 0)
-                    {
-                        gamesFound?.Report(games);
-                    }
-                }
-                catch (OperationCanceledException) when (ct.IsCancellationRequested)
-                {
-                    throw;
-                }
-                catch (Exception ex) when (ex is VimmRateLimitedException || ex is VimmBlockedException)
-                {
-                    throw; // the caller decides how to wait or stop
-                }
-                catch (Exception)
-                {
-                    failedLetters.Add(letter); // reported to the caller, never as a fake game
-                }
-
-            }
-            return failedLetters;
-        }
+        /// <summary>The list pages of one system: "#" (numbers) then A to Z. 27 pages.</summary>
+        public static readonly string[] Sections =
+            { "#", "A","B","C","D","E","F","G","H","I","J","K","L","M","N","O","P","Q","R","S","T","U","V","W","X","Y","Z" };
 
         private static readonly Regex RowRegex = new Regex(@"<tr(?:\s[^>]*)?>(.*?)</tr>", RegexOptions.IgnoreCase | RegexOptions.Singleline | RegexOptions.Compiled);
         private static readonly Regex CellRegex = new Regex(@"<td(?:\s[^>]*)?>(.*?)</td>", RegexOptions.IgnoreCase | RegexOptions.Singleline | RegexOptions.Compiled);
