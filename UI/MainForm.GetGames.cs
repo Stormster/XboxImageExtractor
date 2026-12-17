@@ -339,7 +339,7 @@ namespace XboxImageExtractor.UI
         }
 
         private void ShowBlocked()
-            => SetGamesInfo("Vimm's Lair is asking for a human check. Open vimm.net in your browser.", null, true, true);
+            => SetGamesInfo("Vimm's Lair is asking for a human check. Open vimm.net in your browser. The app will wait 10 minutes before trying again.", null, true, true);
 
         // The user changed the text or the system: drop old results and decide between local filtering and a Vimm search
         private void OnSearchInputChanged()
@@ -424,7 +424,9 @@ namespace XboxImageExtractor.UI
         private static readonly TimeSpan MaxAutoWait = TimeSpan.FromMinutes(2);
 
         private static string HowLong(int seconds)
-            => seconds >= 120 ? $"about {(seconds + 59) / 60} minutes" : $"about {seconds} seconds";
+            => seconds > 90 * 60 ? $"about {(seconds + 1800) / 3600} hours"
+             : seconds >= 120 ? $"about {(seconds + 59) / 60} minutes"
+             : $"about {seconds} seconds";
 
         private static string EstimateText(int pages)
         {
@@ -624,7 +626,9 @@ namespace XboxImageExtractor.UI
                 if (!IsDisposed)
                 {
                     RebuildPool(fresh); // partial games of unfinished systems stay visible
-                    if (IsCoveredBySavedList()) _searchResults = null; // the typed text now filters the saved list, no request
+                    // The search that Browse paused (or the older answer on screen) is shown again from what is loaded, locally:
+                    // the saved list if it is complete, otherwise the partial games. No request is sent.
+                    if (IsCoveredBySavedList() || txtSearchGames.Text.Trim().Length >= MinSearchChars) _searchResults = null;
                     FilterGameList();
                     btnLoadGameList.Enabled = true;
                     UpdateListStatus();
@@ -686,7 +690,7 @@ namespace XboxImageExtractor.UI
                 SetGamesInfo(shown.Count > 0 ? $"Found {shown.Count} results for '{search}'. Direct searches list only the first disc of multi-disc games." : $"No games found for '{search}'.");
             else if (shown.Count == 0)
                 SetGamesInfo(search.Length < MinSearchChars && _allGames.Count == 0 ? EmptyGamesText
-                    : search.Length >= MinSearchChars && !IsCoveredBySavedList() && _allGames.Count == 0 ? $"Searching for '{search}'..."
+                    : search.Length >= MinSearchChars && !IsCoveredBySavedList() && _allGames.Count == 0 && (_searchDebounceTimer.Enabled || _searchCts is { IsCancellationRequested: false }) ? $"Searching for '{search}'..."
                     : localSearch ? NoSavedMatchText
                     : "No games match.");
             else if (lblGamesInfo.Text == NoSavedMatchText || lblGamesInfo.Text == "No games match.")
