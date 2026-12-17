@@ -255,20 +255,24 @@ namespace XboxImageExtractor.UI
             var g = SelectedDownload;
             if (g == null || _openingImage || _busyCount > 0 || _closeWaiting || _closeConfirmed) return;
 
-            string? iso = await Task.Run(() => MyDownloadsManager.GetUnpackedIsoPath(g.FullPath));
-            if (iso == null || !File.Exists(iso))
-            {
-                MessageBox.Show($"There is no unpacked copy of '{g.FileName}' to delete.", "Delete Unpacked Copy", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                return;
-            }
-            string size = FormatBytes(new FileInfo(iso).Length);
-            var ask = MessageBox.Show(
-                $"Delete the unpacked copy of '{g.FileName}' ({size})?\n\nOnly the ISO that this app unpacked is deleted. The downloaded archive stays, and you can unpack it again.",
-                "Delete Unpacked Copy", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
-            if (ask != DialogResult.Yes) return;
-
+            string size = string.Empty;
             try
             {
+                string? iso = await Task.Run(() => MyDownloadsManager.GetUnpackedIsoPath(g.FullPath));
+                // Something may have started while we looked: do nothing then
+                if (IsDisposed || _openingImage || _busyCount > 0 || _closeWaiting || _closeConfirmed) return;
+                if (iso == null || !File.Exists(iso))
+                {
+                    MessageBox.Show($"There is no unpacked copy of '{g.FileName}' to delete.", "Delete Unpacked Copy", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    return;
+                }
+                size = FormatBytes(new FileInfo(iso).Length);
+                var ask = MessageBox.Show(
+                    $"Delete the unpacked copy of '{g.FileName}' ({size})?\n\nOnly the ISO that this app unpacked is deleted. The downloaded archive stays, and you can unpack it again.",
+                    "Delete Unpacked Copy", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
+                if (ask != DialogResult.Yes) return;
+                if (IsDisposed || _openingImage || _busyCount > 0 || _closeWaiting || _closeConfirmed) return; // the dialog was open a while
+
                 MyDownloadsManager.DeleteUnpackedIso(g.FullPath);
                 lblExtractStatus.Text = $"Deleted the unpacked copy ({size}).";
             }

@@ -204,18 +204,27 @@ namespace XboxImageExtractor.Core
             }, ct);
         }
 
-        // The entry name comes from the archive: keep a plain file name inside extractFolder
-        // (e.g. "a.iso:b.iso" would otherwise write an NTFS alternate data stream).
-        // Fallback name comes from the archive file name, so two archives do not share one path.
+        // One unpacked ISO per archive: the name is the archive's file name stem plus a short code from its
+        // full path, so two archives that hold an ISO with the same inner name never share a file (and
+        // "Delete unpacked copy" on one cannot remove the other's). The inner entry name is not used for the
+        // file name, so nothing from inside the archive (e.g. "a.iso:b.iso", an NTFS alternate data stream)
+        // reaches the path; SafePath keeps the result a direct child of extractFolder.
         internal static string GetIsoOutputPath(string extractFolder, string? entryKey, string? archivePath = null)
         {
+            if (!string.IsNullOrEmpty(archivePath))
+            {
+                string stem = SafePath.SanitizeFileName(Path.GetFileNameWithoutExtension(archivePath));
+                if (stem.Length > 60) stem = stem.Substring(0, 60).TrimEnd('.', ' ');
+                if (stem.Length == 0) stem = "extracted";
+                string code = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+                    System.Text.Encoding.UTF8.GetBytes(Path.GetFullPath(archivePath).ToUpperInvariant())), 0, 4);
+                if (SafePath.TryCombine(extractFolder, $"{stem} [{code}].iso", out string archivePathIso))
+                    return archivePathIso;
+            }
+
             string name = SafePath.SanitizeFileName(Path.GetFileName(entryKey));
             if (SafePath.TryCombine(extractFolder, name, out string path))
                 return path;
-
-            string fallback = SafePath.SanitizeFileName(Path.GetFileNameWithoutExtension(archivePath));
-            if (fallback.Length > 0 && SafePath.TryCombine(extractFolder, fallback + ".iso", out string fallbackPath))
-                return fallbackPath;
             return Path.Combine(extractFolder, "extracted.iso");
         }
 
