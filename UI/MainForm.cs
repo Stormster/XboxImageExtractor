@@ -294,7 +294,11 @@ namespace XboxImageExtractor.UI
             cbSystemFilter = new ComboBox { Width = 120, DropDownStyle = ComboBoxStyle.DropDownList };
             cbSystemFilter.Items.AddRange(new object[] { "All", "Xbox 360", "Xbox" });
             cbSystemFilter.SelectedIndex = 0;
-            cbSystemFilter.SelectedIndexChanged += (s, e) => FilterGameList();
+            cbSystemFilter.SelectedIndexChanged += (s, e) => {
+                _searchCts?.Cancel(); // a search for the old system must not fill the list
+                FilterGameList();
+                if (txtSearchGames.Text.Trim().Length >= 2) { _searchDebounceTimer.Stop(); _searchDebounceTimer.Start(); } // search again for the new system
+            };
             
             var lblSearch = new Label { Text = "Search:", Margin = new Padding(15, 8, 3, 3), AutoSize = true };
             txtSearchGames = new TextBox { Width = 250 };
@@ -305,7 +309,7 @@ namespace XboxImageExtractor.UI
             _searchDebounceTimer.Tick += async (s2, e2) => {
                 _searchDebounceTimer.Stop();
                 string query = txtSearchGames.Text.Trim();
-                if (query.Length < 2) { FilterGameList(); return; }
+                if (query.Length < 2) { _searchCts?.Cancel(); FilterGameList(); return; }
                 
                 // Cancel previous search
                 _searchCts?.Cancel();
@@ -320,6 +324,8 @@ namespace XboxImageExtractor.UI
                     var results = await VimmScraper.SearchGamesAsync(query, vimmSystem, token);
                     
                     if (token.IsCancellationRequested) return;
+                    // The box or the system changed while we waited: these results are stale
+                    if (txtSearchGames.Text.Trim() != query || (cbSystemFilter.SelectedItem?.ToString() ?? "All") != systemFilter) return;
                     
                     // Merge search results into master list
                     foreach (var g in results)
@@ -351,7 +357,8 @@ namespace XboxImageExtractor.UI
             };
             txtSearchGames.TextChanged += (s, e) => {
                 _searchDebounceTimer.Stop();
-                if (string.IsNullOrWhiteSpace(txtSearchGames.Text)) { FilterGameList(); return; }
+                _searchCts?.Cancel(); // the old search is for text that is gone
+                if (txtSearchGames.Text.Trim().Length < 2) { FilterGameList(); return; }
                 _searchDebounceTimer.Start();
             };
             
