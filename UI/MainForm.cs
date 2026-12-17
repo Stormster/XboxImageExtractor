@@ -537,6 +537,7 @@ namespace XboxImageExtractor.UI
 
                 var g = dgvDownloads.Rows[e.RowIndex].Tag as XboxImageExtractor.Core.DownloadedGameInfo;
                 if (g == null) return;
+                if (_openingImage) return; // an ISO is already being opened
 
                 lblExtractStatus.Text = $"Unpacking {g.FileName}...";
                 pbExtract.Value = 0;
@@ -569,16 +570,21 @@ namespace XboxImageExtractor.UI
                     if (readyIso != null && !unpackToken.IsCancellationRequested)
                     {
                         bool loaded;
-                        if (readyClassic)
+                        _openingImage = true; // same one-ISO-at-a-time guard as File > Open
+                        try
                         {
-                            tabControl.SelectedTab = tabClassic;
-                            loaded = await LoadClassicIsoAsync(readyIso);
+                            if (readyClassic)
+                            {
+                                tabControl.SelectedTab = tabClassic;
+                                loaded = await LoadClassicIsoAsync(readyIso);
+                            }
+                            else
+                            {
+                                tabControl.SelectedTab = tab360;
+                                loaded = await LoadIsoAsync(readyIso);
+                            }
                         }
-                        else
-                        {
-                            tabControl.SelectedTab = tab360;
-                            loaded = await LoadIsoAsync(readyIso);
-                        }
+                        finally { _openingImage = false; }
                         // Success only if the ISO really loaded (a failed load already showed its error)
                         if (loaded)
                             MessageBox.Show(
