@@ -648,13 +648,13 @@ namespace XboxImageExtractor.UI
             
             foreach (var drive in drives)
             {
-                var item = new ToolStripMenuItem($"Zgraj z napędu {drive.Name}");
+                var item = new ToolStripMenuItem($"Read from drive {drive.Name}");
                 item.Click += async (ss, ee) => await LoadRawDriveAsync(@"\\.\" + drive.Name.TrimEnd('\\'));
                 openDvdMenuItem.DropDownItems.Add(item);
             }
             if (openDvdMenuItem.DropDownItems.Count == 0)
             {
-                var empty = new ToolStripMenuItem("Brak czytników CD/DVD");
+                var empty = new ToolStripMenuItem("No CD/DVD drives found");
                 empty.Enabled = false;
                 openDvdMenuItem.DropDownItems.Add(empty);
             }
@@ -676,7 +676,7 @@ namespace XboxImageExtractor.UI
         {
             if (!IsAdministrator())
             {
-                MessageBox.Show("Dostęp do surowych sektorów napędu wymaga uprawnień Administratora. Proszę uruchomić program jako Administrator by czytać płyty Xbox 360 bezpośrednio z interfejsu omijając blokady systemowe.", "Warning", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show("Reading a disc drive directly needs Administrator rights. If this fails, restart the app as Administrator and try again.", "Warning", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
 
             await LoadIsoAsync(drivePath); // shows its own error
