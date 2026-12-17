@@ -1,66 +1,73 @@
-# Xbox Modding Suite (Image Extractor & Game Downloader) 🎮
+# Xbox Image Extractor (no-tracking fork)
 
-> **About this fork:** this is a copy of [dromex1/XboxImageExtractor](https://github.com/dromex1/XboxImageExtractor) with the usage analytics removed. The original v1.2 sends your PC's name, plus which ISOs you open and which games you download, to the developer's Firebase database every time it runs, with no notice or opt-out. This fork sends nothing: `Core/Analytics.cs` and its seven calls are deleted, and nothing else is changed. The only network requests left are the ones you trigger: browsing and downloading from vimm.net, and the softmod download from the original author's GitHub.
+A Windows app for Xbox 360 and original Xbox modding: open game ISOs, pull files out of them, find a game's Title ID, burn discs, and set up a softmod USB stick.
 
-Created by **Dromex** (Instagram: [@dromex__](https://www.instagram.com/dromex__/))
+**What's different in this fork:** the original sends your PC's name, plus the ISOs you open and the games you download, to the developer's database every time it runs. This version sends nothing. See [Changes in this fork](#changes-in-this-fork).
 
-A modern, high-performance, All-In-One C# (.NET 8 / WinForms) utility designed for the ultimate Xbox 360 and Classic Xbox modding experience. This open-source repository completely supersedes legacy tools like "Xbox Image Browser v2.9", offering a beautiful UI, asynchronous I/O, and integrated web scraping features.
+<img width="1920" height="1039" alt="Xbox 360 ISO browser" src="https://github.com/user-attachments/assets/f1022ccc-9531-44c5-8fcc-898896402a42" />
 
-## 📥 Download
+## Download
 
-**[⬇ Download the latest release of this fork (Windows x64)](../../releases/latest)**
+Get the latest version from the **[Releases page](../../releases/latest)**. Unzip it and run `XboxImageExtractor.exe`. There's nothing to install.
 
-> No installation required. Just extract and run.
+Works on Windows 10 and 11 (64-bit).
 
-## ✨ Features
+## What it does
 
-### 1. Xbox 360 (XGD2/XGD3) & Classic Xbox (XISO)
-*   **Asynchronous I/O Engine**: 100% UI responsiveness. Uses large 4MB buffers and async streams to extract files blazing fast compared to older tools.
-*   **Protection Against GDFX Corruption**: Recalculates absolute offsets against data partition bases to prevent infinity loops commonly experienced on packed XGD3 discs.
-*   **Raw Optical Drive Ripping**: Insert your original Xbox 360 discs directly into your PC's DVD-ROM (bypasses Windows filesystem limits).
-*   **Built-in Disc Burner**: Integrated Windows `IMAPI2` COM API. Automatically burns extracted directories to DVD/CD in UDF format ready for RGH/JTAG consoles!
+| Tab | What you can do |
+| :--- | :--- |
+| **Xbox 360 (XGD2/XGD3)** | Open an Xbox 360 ISO, browse its files, and extract a single file, a folder or the whole game. |
+| **Classic Xbox (XISO)** | The same, for original Xbox ISOs. |
+| **Games On Demand** | Read the Title ID and Media ID from a game's `default.xex`. Converting a full ISO to GOD format isn't built yet. |
+| **Game Downloader** | Search Vimm's Lair for Xbox and Xbox 360 games and download them, with pause, resume and cancel. |
+| **My Downloads** | See the games you downloaded with the app, then unpack one and open it in the right tab with one click. |
+| **USB Softmod (RGH)** | Format a USB stick as FAT32 and copy softmod files onto it. |
 
-### 2. Live Game Downloader
-*   **Instant Vimm's Lair Integration**: Built-in search engine queries the Vimm's Lair database in real-time, pulling from all Xbox and Xbox 360 vaults.
-*   **Live Search**: Zero-lag debounced search bar updates results instantly.
-*   **Background Fetching**: Automatically fetches and deduplicates lists of available games for offline browsing.
-*   **Pause / Resume / Cancel**: Full download control with a dedicated notification panel.
+It can also:
 
-### 3. My Downloads (NEW in v1.2.0)
-*   **Smart Tracking**: Only games downloaded through the app are displayed — no scanning of your entire Downloads folder.
-*   **One-Click Extract & Load**: Each downloaded game has an inline "Extract & Load ISO" button that unpacks the `.7z`/`.zip` archive, auto-detects Xbox Classic vs Xbox 360 from the ISO sector magic bytes, and routes it directly to the correct extractor tab.
-*   **Auto Folder Creation**: When extracting to a bare USB drive root (e.g. `D:\`), the app automatically creates a folder named after the game to keep your pendrive organized.
+- **Burn** an extracted game folder to a DVD in a format RGH/JTAG consoles can read: right-click the folder and choose **Burn Folder to CD/DVD**.
+- **Open a disc straight from your DVD drive** with **File → Open from DVD/CD Drive**. This needs administrator rights. Most PC drives can't read Xbox 360 game discs without modified firmware.
+- **Make a folder for each game** when you extract to the top level of a USB drive, so the stick stays tidy.
 
-### 4. Games On Demand (ISO2GOD)
-*   **Automated Conversion**: Seamlessly transform your ISO images into Microsoft's Games on Demand (GOD) format for immediate dashboard booting.
-*   **CON Header Generation**: Natively writes STFS headers mapped to Title IDs.
+Large ISOs extract quickly, and the window stays usable while they do.
 
-### 5. USB Softmod Creator (RGH)
-*   **FAT32 Formatter**: Safely format USB drives to FAT32 with 32KB clusters, optimal for Xbox 360 RGH compatibility.
-*   **One-Click DashLaunch Installation**: Automatically clones and prepares essential tools onto your flash drive for instant console deployment.
+## Quick start
 
-## 🚀 Performance Comparison vs Legacy Tools
-| Feature | Xbox Image Extractor (2026) | Xbox Image Browser v2.9 |
+1. **Open a game:** use **File → Open ISO Image…**, or go to the **Classic Xbox** tab for original Xbox games.
+2. **Extract:** right-click a file or folder, choose **Extract…**, then pick where to save it.
+3. **Download a game** (optional): in **Game Downloader**, type a name, pick a result, then click **Download Selected**. Files go to your `Downloads` folder.
+4. **Unpack a download:** open **My Downloads** and click **Extract & Load ISO**.
+
+## Before you use it
+
+- **Formatting erases the USB stick.** The softmod tab lists only removable drives and asks before formatting, but check the drive letter anyway. Formatting needs administrator rights.
+- **The softmod files aren't part of this app.** The app downloads them from the original author's GitHub when you click the button. They run on the Xbox, not on your PC.
+- **Only download games you own.** The downloader uses Vimm's Lair. Whether downloading a game is legal where you live is up to you to check.
+- **What the app connects to:** only Vimm's Lair (when you search or download) and GitHub (when you make a softmod USB). Nothing runs in the background.
+
+## Changes in this fork
+
+| | Original v1.2 | This fork |
 | :--- | :--- | :--- |
-| **Technology** | `async/await` Multithreaded | Single-Threaded Sync |
-| **Parsing Logic**| Handled natively (Absolute Offsets) | Hangs / Freezes |
-| **Downloading**  | Built-In (Vimm's Lair API) | None |
-| **Download Manager** | Tracked per-app w/ Extract & Load | None |
-| **USB Export** | Auto-creates game folder | Manual only |
+| Sends your PC name, opened ISOs and downloaded games to a Firebase database | Every launch, with no option to turn it off | **Removed** |
+| Everything else | — | Unchanged |
 
-## 📦 Installation & Usage
-1. Download the [latest release](https://github.com/dromex1/XboxImageExtractor/releases/download/v1.2.0/XboxImageExtractor-v1.2-win-x64.zip).
-2. Extract the `.zip` and run `XboxImageExtractor.exe` — no installation needed.
-3. Click `File -> Open ISO Image...` or navigate the intuitive Tab UI at the top.
-4. Use `Game Downloader` to find and download games, then switch to `My Downloads` to unpack and extract them to your USB drive.
-5. 
+In code: `Core/Analytics.cs` and the seven calls to it are deleted. Nothing else changed in the program.
 
-<img width="1920" height="1039" alt="image" src="https://github.com/user-attachments/assets/f1022ccc-9531-44c5-8fcc-898896402a42" />
-<img width="1920" height="1045" alt="image" src="https://github.com/user-attachments/assets/a28a56d4-a7f8-41db-82b8-683d712ae686" />
-<img width="1920" height="1042" alt="image" src="https://github.com/user-attachments/assets/6b8c7a48-3d08-41ab-95ee-2a7a5f772916" />
+## Building from source
 
+You need the [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0).
 
+```powershell
+dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o publish
+```
 
+The app is written in C# with WinForms. It uses [SharpCompress](https://github.com/adamhathcock/sharpcompress) to unpack downloads.
 
-## 📄 License
-This project is licensed under the MIT License; see [LICENSE](LICENSE). Original work by Dromex.
+## Credits
+
+Xbox Image Extractor was created by **Dromex**. The original project is at [dromex1/XboxImageExtractor](https://github.com/dromex1/XboxImageExtractor). This fork only removes the analytics. All the features above are his work.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
