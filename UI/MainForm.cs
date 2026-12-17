@@ -363,31 +363,19 @@ namespace XboxImageExtractor.UI
                 Visible = false,
                 Anchor = AnchorStyles.Top | AnchorStyles.Right
             };
-            lblDownloadStatus = new Label 
-            { 
-                ForeColor = Color.Black, 
-                Location = new Point(10, 10), 
-                Size = new Size(300, 35), 
+            lblDownloadStatus = new Label
+            {
+                ForeColor = Color.Black,
+                Dock = DockStyle.Fill,
                 Text = "No active downloads."
             };
-            pbDownload = new ProgressBar 
-            { 
-                Location = new Point(10, 50), 
-                Size = new Size(300, 35), 
-                Style = ProgressBarStyle.Continuous 
-            };
-            btnPauseDownload = new Button
+            pbDownload = new ProgressBar
             {
-                Text = "Pause",
-                Location = new Point(10, 75),
-                Size = new Size(140, 28)
+                Dock = DockStyle.Fill,
+                Style = ProgressBarStyle.Continuous
             };
-            btnCancelDownload = new Button
-            {
-                Text = "Cancel",
-                Location = new Point(170, 75),
-                Size = new Size(140, 28)
-            };
+            btnPauseDownload = new Button { Text = "Pause", Dock = DockStyle.Fill };
+            btnCancelDownload = new Button { Text = "Cancel", Dock = DockStyle.Fill };
 
             btnPauseDownload.Click += (s, e) => {
                 GameDownloader.IsPaused = !GameDownloader.IsPaused;
@@ -398,36 +386,27 @@ namespace XboxImageExtractor.UI
                 btnCancelDownload.Enabled = false;
             };
 
-            pnlDownloadNotification.Controls.Add(lblDownloadStatus);
-
-            btnPauseDownload = new Button
+            // Status text on top, progress bar under it, the two buttons in a row at the bottom
+            var downloadLayout = new TableLayoutPanel
             {
-                Text = "Pause",
-                Location = new Point(10, 75),
-                Size = new Size(140, 28)
+                Dock = DockStyle.Fill,
+                ColumnCount = 2,
+                RowCount = 3,
+                Padding = new Padding(6)
             };
-            btnCancelDownload = new Button
-            {
-                Text = "Cancel",
-                Location = new Point(170, 75),
-                Size = new Size(140, 28)
-            };
+            downloadLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+            downloadLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+            downloadLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            downloadLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 24));
+            downloadLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 34));
+            downloadLayout.Controls.Add(lblDownloadStatus, 0, 0);
+            downloadLayout.SetColumnSpan(lblDownloadStatus, 2);
+            downloadLayout.Controls.Add(pbDownload, 0, 1);
+            downloadLayout.SetColumnSpan(pbDownload, 2);
+            downloadLayout.Controls.Add(btnPauseDownload, 0, 2);
+            downloadLayout.Controls.Add(btnCancelDownload, 1, 2);
+            pnlDownloadNotification.Controls.Add(downloadLayout);
 
-            btnPauseDownload.Click += (s, e) => {
-                XboxImageExtractor.Core.GameDownloader.IsPaused = !XboxImageExtractor.Core.GameDownloader.IsPaused;
-                btnPauseDownload.Text = XboxImageExtractor.Core.GameDownloader.IsPaused ? "Resume" : "Pause";
-            };
-            btnCancelDownload.Click += (s, e) => {
-                _downloadCts?.Cancel();
-                btnCancelDownload.Enabled = false;
-            };
-
-            pnlDownloadNotification.Controls.Add(btnPauseDownload);
-            pnlDownloadNotification.Controls.Add(btnCancelDownload);
-            pnlDownloadNotification.Controls.Add(pbDownload);
-            pnlDownloadNotification.Controls.Add(btnPauseDownload);
-            pnlDownloadNotification.Controls.Add(btnCancelDownload);
-            
             tabDownloader.Controls.Add(lblFilter);
             tabDownloader.Controls.Add(cbSystemFilter);
             tabDownloader.Controls.Add(lblSearch);
