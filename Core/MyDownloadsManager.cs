@@ -89,27 +89,43 @@ namespace XboxImageExtractor.Core
 
                     if (!File.Exists(destinationPath) || new FileInfo(destinationPath).Length != isoEntry.Size)
                     {
-                        using (var entryStream = isoEntry.OpenEntryStream())
-                        using (var fs = new FileStream(destinationPath, FileMode.Create, FileAccess.Write, FileShare.None))
+                        // Copy to a temp name and rename only after a complete copy
+                        string tempPath = destinationPath + ".tmp";
+                        try
                         {
-                            byte[] buffer = new byte[81920];
-                            int read;
                             long totalRead = 0;
                             long totalSize = isoEntry.Size;
-                            int lastTick = Environment.TickCount;
 
-                            while ((read = entryStream.Read(buffer, 0, buffer.Length)) > 0)
+                            using (var entryStream = isoEntry.OpenEntryStream())
+                            using (var fs = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None))
                             {
-                                fs.Write(buffer, 0, read);
-                                totalRead += read;
+                                byte[] buffer = new byte[81920];
+                                int read;
+                                int lastTick = Environment.TickCount;
 
-                                if (Environment.TickCount - lastTick > 200)
+                                while ((read = entryStream.Read(buffer, 0, buffer.Length)) > 0)
                                 {
-                                    int pct = totalSize > 0 ? (int)((double)totalRead / totalSize * 100) : 0;
-                                    progress.Report(pct);
-                                    lastTick = Environment.TickCount;
+                                    fs.Write(buffer, 0, read);
+                                    totalRead += read;
+
+                                    if (Environment.TickCount - lastTick > 200)
+                                    {
+                                        int pct = totalSize > 0 ? (int)((double)totalRead / totalSize * 100) : 0;
+                                        progress.Report(pct);
+                                        lastTick = Environment.TickCount;
+                                    }
                                 }
                             }
+
+                            if (totalSize > 0 && totalRead != totalSize)
+                                throw new IOException($"ISO extraction incomplete: wrote {totalRead} of {totalSize} bytes.");
+
+                            File.Move(tempPath, destinationPath, overwrite: true);
+                        }
+                        catch
+                        {
+                            try { if (File.Exists(tempPath)) File.Delete(tempPath); } catch { }
+                            throw;
                         }
                     }
 
