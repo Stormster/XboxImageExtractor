@@ -43,7 +43,7 @@ namespace XboxImageExtractor.Core
         // One gate for every vimm.net request: one at a time, at least MinGapMs between starts
         private const int MinGapMs = 2000;
         private static readonly TimeSpan DefaultRetryAfter = TimeSpan.FromSeconds(60);
-        private static readonly TimeSpan MaxRetryAfter = TimeSpan.FromMinutes(10);
+        private static readonly TimeSpan MaxRetryAfter = TimeSpan.FromHours(24); // sanity bound only: the server's own value is kept
         private static readonly SemaphoreSlim _gate = new SemaphoreSlim(1, 1);
         private static long _lastStartTick = long.MinValue / 2;   // Environment.TickCount64 of the last request start
         private static long _slowDownUntilTick = long.MinValue / 2; // after a 429, nothing is sent before this time

@@ -232,7 +232,7 @@ namespace XboxImageExtractor.UI
             int left = (int)Math.Ceiling((_retryDueUtc - DateTime.UtcNow).TotalSeconds);
             if (left > 0)
             {
-                lblGamesInfo.Text = $"Vimm's Lair asked us to slow down. Try again in about {left} seconds.";
+                lblGamesInfo.Text = $"Vimm's Lair asked us to slow down. Try again in {HowLong(left)}.";
                 return;
             }
             _retryTimer.Stop();
@@ -301,6 +301,11 @@ namespace XboxImageExtractor.UI
                 lblListSaved.Text = $"Saved for {string.Join(", ", saved.Select(SystemLabel))}; not yet for {string.Join(", ", slugs.Except(saved).Select(SystemLabel))}.";
             if (_browseCts == null) btnLoadGameList.Text = saved.Count == slugs.Length ? "Refresh list" : "Browse full list";
         }
+
+        private static readonly TimeSpan MaxAutoWait = TimeSpan.FromMinutes(2);
+
+        private static string HowLong(int seconds)
+            => seconds >= 120 ? $"about {(seconds + 59) / 60} minutes" : $"about {seconds} seconds";
 
         private static string EstimateText(int pages)
         {
@@ -395,7 +400,8 @@ namespace XboxImageExtractor.UI
                             }
                             catch (VimmRateLimitedException ex)
                             {
-                                if (++slowDowns >= 3) throw; // gave up: keep what loaded
+                                // Wait and retry only for a short slow-down; a long one stops the browse (countdown + Retry below)
+                                if (ex.RetryAfter > MaxAutoWait || ++slowDowns >= 3) throw; // keep what loaded
                                 await WaitOutSlowDownAsync(ex.RetryAfter, ct);
                             }
                             catch (Exception ex) when (ex is not VimmBlockedException && !ct.IsCancellationRequested)
