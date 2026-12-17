@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
+using System.Globalization;
 using System.Linq;
 using System.Net.Http;
 using System.Text.RegularExpressions;
@@ -17,6 +18,7 @@ namespace XboxImageExtractor.UI
     public partial class MainForm
     {
         private const int MinSearchChars = 3;     // Vimm's own minimum
+        private const string NoSavedMatchText = "No match in your saved list.";
         private const string EmptyGamesText = "Type at least 3 letters to search Vimm's Lair.";
 
         // What the System drop-down offers, and which Vimm systems each choice covers
@@ -49,7 +51,8 @@ namespace XboxImageExtractor.UI
         private readonly Dictionary<string, SavedGameList> _savedLists = new(); // saved full lists by system, loaded at startup
         private ComboBox cbRegionFilter;
         private CheckBox chkIncludeWorld;
-        private Label lblListSaved;                                  // "Game list saved <date>."
+        private LinkLabel lblListSaved;                              // "Game list saved <date>." (with a Refresh list link when it is stale)
+        private LinkLabel lnkSearchDirect;                           // "Search Vimm's Lair directly", under the results
         private List<VimmGame>? _searchResults;                      // answer of the last search sent to Vimm (null: showing the local list)
 
         private static readonly object[] RegionChoices = { "All regions", "USA", "Europe", "World", "Japan", "Other" };
@@ -162,8 +165,14 @@ namespace XboxImageExtractor.UI
             pnlGamesTop.Controls.Add(Group(btnLoadGameList, btnVimmOptions, btnOpenOnVimm));
             pnlGamesTop.Controls.Add(Group(lblFilter, cbSystemFilter));
             pnlGamesTop.Controls.Add(Group(lblRegion, cbRegionFilter, chkIncludeWorld));
-            lblListSaved = new Label { AutoSize = true, MaximumSize = new Size(640, 0), Margin = new Padding(15, 8, 3, 3), ForeColor = SystemColors.GrayText };
+            lblListSaved = new LinkLabel { AutoSize = true, MaximumSize = new Size(640, 0), Margin = new Padding(15, 8, 3, 3), ForeColor = SystemColors.GrayText };
+            lblListSaved.LinkClicked += (s, e) => { if (_browseCts == null) btnLoadGameList.PerformClick(); }; // same as the Refresh list button
             pnlGamesTop.Controls.Add(lblListSaved);
+
+            // One gated request on demand, for a game the saved list does not have
+            lnkSearchDirect = new LinkLabel { Text = "Search Vimm's Lair directly", AutoSize = true, Dock = DockStyle.Bottom, Padding = new Padding(0, 6, 0, 0), Visible = false };
+            lnkSearchDirect.LinkClicked += (s, e) => _ = RunSearchAsync(direct: true);
+            _tips.SetToolTip(lnkSearchDirect, "Asks Vimm's Lair for this search (one request). New games found are added to your saved list. Direct searches list only the first disc.");
 
             lblGamesInfo = new Label { AutoSize = true, MaximumSize = new Size(640, 0), Margin = new Padding(3, 6, 3, 3), Text = EmptyGamesText };
             btnGamesRetry = new Button { Text = "Retry", AutoSize = true, Visible = false };
@@ -191,6 +200,7 @@ namespace XboxImageExtractor.UI
             FitDiscNote();
             LoadSavedLists(); // from disk, no network
             tab.Controls.Add(lvGames);
+            tab.Controls.Add(lnkSearchDirect);
             tab.Controls.Add(lblDiscNote);
             tab.Controls.Add(pnlGamesInfo);
             tab.Controls.Add(pnlGamesTop);
@@ -377,17 +387,28 @@ namespace XboxImageExtractor.UI
             if (lblListSaved == null || btnLoadGameList == null) return;
             var slugs = SelectedSlugs;
             var saved = slugs.Where(_savedLists.ContainsKey).ToList();
+            string text;
             if (saved.Count == slugs.Length)
             {
                 var oldest = saved.Min(sl => _savedLists[sl].SavedUtc);
-                bool old = saved.Any(sl => _savedLists[sl].IsOld);
-                lblListSaved.Text = $"Game list saved {oldest.ToLocalTime():MMM d, yyyy}." + (old ? " It is more than 2 weeks old, so new games may be missing." : "")
-                    + (saved.Any(sl => _savedLists[sl].Options != _settings.VimmOptions.Signature) ? " Saved with different options. Refresh list to apply." : "");
+                if (saved.Any(sl => _savedLists[sl].IsOld))
+                {
+                    int months = Math.Max(1, (int)((DateTime.UtcNow - oldest).TotalDays / 30));
+                    text = $"Game list saved {months} month{(months == 1 ? "" : "s")} ago; Vimm may have added games since. Refresh list";
+                }
+                else
+                    text = $"Game list saved {oldest.ToLocalTime().ToString("d MMM yyyy", CultureInfo.InvariantCulture)}.";
+                if (saved.Any(sl => _savedLists[sl].Options != _settings.VimmOptions.Signature))
+                    text += (text.EndsWith("Refresh list") ? ". " : " ") + "Saved with different options. Refresh list to apply.";
             }
             else if (saved.Count == 0)
-                lblListSaved.Text = "No saved game list yet. Browse the full list once and searching will not need Vimm's Lair.";
+                text = "No saved game list yet. Browse the full list once and searching will not need Vimm's Lair.";
             else
-                lblListSaved.Text = $"Saved for {string.Join(", ", saved.Select(SystemLabel))}; not yet for {string.Join(", ", slugs.Except(saved).Select(SystemLabel))}.";
+                text = $"Saved for {string.Join(", ", saved.Select(SystemLabel))}; not yet for {string.Join(", ", slugs.Except(saved).Select(SystemLabel))}.";
+            lblListSaved.Text = text;
+            // "Refresh list" (the last one in the text) is a link to the same action as the button
+            int link = text.LastIndexOf("Refresh list", StringComparison.Ordinal);
+            lblListSaved.LinkArea = link >= 0 ? new LinkArea(link, "Refresh list".Length) : new LinkArea(0, 0);
             if (_browseCts == null) btnLoadGameList.Text = saved.Count == slugs.Length ? "Refresh list" : "Browse full list";
         }
 
@@ -402,11 +423,12 @@ namespace XboxImageExtractor.UI
             return minutes <= 1 ? "about a minute" : $"about {minutes} minutes";
         }
 
-        private async Task RunSearchAsync()
+        // direct = the "Search Vimm's Lair directly" link: ask Vimm even though a saved list covers the search
+        private async Task RunSearchAsync(bool direct = false)
         {
             string query = txtSearchGames.Text.Trim();
             if (query.Length < MinSearchChars) return;
-            if (IsCoveredBySavedList()) { FilterGameList(); return; } // no request: filter the saved list
+            if (!direct && IsCoveredBySavedList()) { FilterGameList(); return; } // no request: filter the saved list
             if (_browseCts != null)
             {
                 // A Browse is loading the list; no second kind of request meanwhile. Local filtering of what is loaded still works.
@@ -427,6 +449,7 @@ namespace XboxImageExtractor.UI
                 // The box or the system changed while we waited: these results are stale
                 if (txtSearchGames.Text.Trim() != query || cbSystemFilter.SelectedIndex != systemIndex) return;
                 _searchResults = results;
+                if (direct) MergeIntoSavedLists(results);
                 FilterGameList();
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested)
@@ -435,7 +458,7 @@ namespace XboxImageExtractor.UI
             }
             catch (VimmRateLimitedException ex)
             {
-                if (!token.IsCancellationRequested) ShowRateLimited(ex.RetryAfter, () => _ = RunSearchAsync());
+                if (!token.IsCancellationRequested) ShowRateLimited(ex.RetryAfter, () => _ = RunSearchAsync(direct));
             }
             catch (VimmBlockedException)
             {
@@ -444,8 +467,25 @@ namespace XboxImageExtractor.UI
             catch (Exception)
             {
                 if (!token.IsCancellationRequested)
-                    SetGamesInfo("Couldn't reach Vimm's Lair.", () => _ = RunSearchAsync(), true);
+                    SetGamesInfo("Couldn't reach Vimm's Lair.", () => _ = RunSearchAsync(direct), true);
             }
+        }
+
+        // Games a direct search found that the saved list lacks are added to it (by id and disc) and the file is saved again
+        private void MergeIntoSavedLists(List<VimmGame> results)
+        {
+            bool changed = false;
+            foreach (var bySystem in results.GroupBy(g => g.System))
+            {
+                if (!_savedLists.TryGetValue(bySystem.Key, out var saved)) continue;
+                var known = new HashSet<(string, int)>(saved.Games.Select(g => (g.Id, g.Disc)));
+                var added = bySystem.Where(g => known.Add((g.Id, g.Disc))).ToList();
+                if (added.Count == 0) continue;
+                saved.Games.AddRange(added);
+                VimmListStore.Save(saved); // a failed save is not fatal; the list is still used this session
+                changed = true;
+            }
+            if (changed) RebuildPool(null);
         }
 
         // Starts the full-list fetch (or refresh); while it runs the same button cancels it
@@ -460,7 +500,7 @@ namespace XboxImageExtractor.UI
             }
             var slugs = SelectedSlugs;
             int total = slugs.Length * VimmScraper.Sections.Length;
-            var ask = MessageBox.Show($"This loads about {total} pages from Vimm's Lair, {EstimateText(total)}.\n\nVimm only allows one page every couple of seconds, so it goes slowly. You can cancel any time.",
+            var ask = MessageBox.Show($"This loads about {total} pages from Vimm's Lair, {EstimateText(total)}. Vimm allows only one page every couple of seconds, so it goes slowly. The list is saved on this PC, so you only need to do this once; use Refresh list later to pick up new games. You can cancel any time.",
                 "Load the full list", MessageBoxButtons.OKCancel, MessageBoxIcon.Information);
             if (ask != DialogResult.OK) return;
 
@@ -627,14 +667,21 @@ namespace XboxImageExtractor.UI
             lvGames.EndUpdate();
             _gamesSorter.Apply();
 
+            // A search the saved list answers can still be sent to Vimm on request
+            bool localSearch = _searchResults == null && search.Length >= MinSearchChars && _browseCts == null && IsCoveredBySavedList();
+            if (lnkSearchDirect != null) lnkSearchDirect.Visible = localSearch;
+
             // Say what the list shows (not over an error or the progress of a running fetch)
             if (_gamesProblem || _browseCts != null) return;
             if (_searchResults != null)
-                SetGamesInfo(shown.Count > 0 ? $"Found {shown.Count} results for '{search}'." : $"No games found for '{search}'.");
+                SetGamesInfo(shown.Count > 0 ? $"Found {shown.Count} results for '{search}'. Direct searches list only the first disc of multi-disc games." : $"No games found for '{search}'.");
             else if (shown.Count == 0)
                 SetGamesInfo(search.Length < MinSearchChars && _allGames.Count == 0 ? EmptyGamesText
                     : search.Length >= MinSearchChars && !IsCoveredBySavedList() && _allGames.Count == 0 ? $"Searching for '{search}'..."
+                    : localSearch ? NoSavedMatchText
                     : "No games match.");
+            else if (lblGamesInfo.Text == NoSavedMatchText || lblGamesInfo.Text == "No games match.")
+                SetGamesInfo(string.Empty); // matches again: drop the stale "no match" line
         }
     }
 }

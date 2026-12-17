@@ -17,7 +17,7 @@ namespace XboxImageExtractor.UI
         public bool DiscsAll { get; set; }               // Vimm confirmed "Discs: All" when this list was loaded
         public string? Options { get; set; }             // the Vimm options (versions, extras) the list was loaded with; null in older files
 
-        public bool IsOld => DateTime.UtcNow - SavedUtc > TimeSpan.FromDays(14);
+        public bool IsOld => DateTime.UtcNow - SavedUtc > TimeSpan.FromDays(30);
     }
 
     internal static class VimmListStore
