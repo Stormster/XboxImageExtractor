@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Net.Http;
 using System.Text.RegularExpressions;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace XboxImageExtractor.Core
@@ -33,14 +34,14 @@ namespace XboxImageExtractor.Core
         /// This is the primary way to find games - it bypasses JS rendering issues.
         /// URL: https://vimm.net/vault/?p=list&q=angry
         /// </summary>
-        public static async Task<List<VimmGame>> SearchGamesAsync(string query, string system)
+        public static async Task<List<VimmGame>> SearchGamesAsync(string query, string system, CancellationToken ct = default)
         {
             var allGames = new List<VimmGame>();
             try
             {
                 // Global search - we have to fetch everything and filter by system
                 string url = $"https://vimm.net/vault/?p=list&q={Uri.EscapeDataString(query)}";
-                string html = await _httpClient.GetStringAsync(url);
+                string html = await _httpClient.GetStringAsync(url, ct);
                 var results = ParseSearchResultsFromHtml(html);
                 
                 string systemSlug = system; // "Xbox360", "Xbox", or "All"
@@ -55,6 +56,10 @@ namespace XboxImageExtractor.Core
                         allGames.Add(g);
                     }
                 }
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw; // a newer search replaced this one
             }
             catch { }
             return allGames;
@@ -90,14 +95,18 @@ namespace XboxImageExtractor.Core
         /// Fetch a single letter page from Vimm's Lair.
         /// URL: https://vimm.net/vault/?p=list&system=Xbox360&section=A
         /// </summary>
-        public static async Task<List<VimmGame>> FetchLetterAsync(string letter, string system)
+        public static async Task<List<VimmGame>> FetchLetterAsync(string letter, string system, CancellationToken ct = default)
         {
             try
             {
                 string section = letter == "#" ? "number" : letter;
                 string url = $"https://vimm.net/vault/?p=list&system={system}&section={section}";
-                string html = await _httpClient.GetStringAsync(url);
+                string html = await _httpClient.GetStringAsync(url, ct);
                 return ParseGamesFromHtml(html, system);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw; // cancelled by the caller, not a failed page
             }
             catch
             {
@@ -109,37 +118,26 @@ namespace XboxImageExtractor.Core
         /// Load all games from A-Z using the ?p=list API endpoint (not the JS-rendered pages).
         /// Reports each letter batch incrementally.
         /// </summary>
-        public static async Task ScrapeGamesAsync(string system, IProgress<string> progress, IProgress<List<VimmGame>> gamesFound)
+        public static async Task ScrapeGamesAsync(string system, IProgress<string> progress, IProgress<List<VimmGame>> gamesFound, CancellationToken ct = default)
         {
             string[] letters = { "#", "A","B","C","D","E","F","G","H","I","J","K","L","M","N","O","P","Q","R","S","T","U","V","W","X","Y","Z" };
 
-            // Seed popular games instantly so user sees something
-            if (system == "Xbox360")
-            {
-                var seedGames = new List<VimmGame> {
-                    new VimmGame { Title = "Halo 3", VaultId = "78231", System = system },
-                    new VimmGame { Title = "Grand Theft Auto IV", VaultId = "78373", System = system },
-                    new VimmGame { Title = "Call of Duty: Black Ops II", VaultId = "78950", System = system },
-                    new VimmGame { Title = "Minecraft: Xbox 360 Edition", VaultId = "79837", System = system },
-                    new VimmGame { Title = "Red Dead Redemption", VaultId = "78644", System = system },
-                    new VimmGame { Title = "Forza Horizon", VaultId = "78839", System = system },
-                    new VimmGame { Title = "Gears of War 3", VaultId = "78783", System = system },
-                    new VimmGame { Title = "Fallout: New Vegas", VaultId = "78572", System = system }
-                };
-                gamesFound?.Report(seedGames);
-            }
-
             foreach (var letter in letters)
             {
+                ct.ThrowIfCancellationRequested();
                 progress?.Report($"Fetching {system} games: letter '{letter}'...");
 
                 try
                 {
-                    var games = await FetchLetterAsync(letter, system);
+                    var games = await FetchLetterAsync(letter, system, ct);
                     if (games.Count > 0)
                     {
                         gamesFound?.Report(games);
                     }
+                }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                {
+                    throw;
                 }
                 catch (Exception ex)
                 {
@@ -149,7 +147,7 @@ namespace XboxImageExtractor.Core
                     gamesFound?.Report(errBatch);
                 }
 
-                await Task.Delay(200); // Rate limit between letters
+                await Task.Delay(200, ct); // Rate limit between letters
             }
         }
 

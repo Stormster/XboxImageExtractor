@@ -66,7 +66,10 @@ namespace XboxImageExtractor.UI
         private System.Windows.Forms.Timer _hidePanelTimer; // hides the download panel 15 s after a download ends
         private int _busyCount;     // long jobs in progress (extract, burn, format, softmod)
         private int _criticalCount; // of those, jobs that must never be cut off (burn, format, softmod install)
-        private bool _gamesLoaded = false;
+        private CancellationTokenSource? _browseCts; // running "Browse full list"
+        private Label lblGamesInfo;                // empty state, progress and messages on the Get Games tab
+        private Button btnGamesRetry;
+        private Action? _gamesRetryAction;
         private System.Windows.Forms.Timer _searchDebounceTimer;
         private CancellationTokenSource _searchCts;
         private ListView lvMyDownloads;
@@ -292,7 +295,7 @@ namespace XboxImageExtractor.UI
             
             var lblSearch = new Label { Text = "Search:", Location = new Point(220, 18), AutoSize = true };
             txtSearchGames = new TextBox { Location = new Point(275, 15), Width = 250 };
-            txtSearchGames.PlaceholderText = "Type to search Vimm's Lair...";
+            txtSearchGames.PlaceholderText = "Type a game name...";
             
             // Debounced live search - queries Vimm API after 500ms of no typing
             _searchDebounceTimer = new System.Windows.Forms.Timer { Interval = 500 };
@@ -306,12 +309,12 @@ namespace XboxImageExtractor.UI
                 _searchCts = new CancellationTokenSource();
                 var token = _searchCts.Token;
                 
-                currentFileNameLabel.Text = $"Searching Vimm for '{query}'...";
+                SetGamesInfo($"Searching for '{query}'...");
                 try
                 {
                     string systemFilter = cbSystemFilter.SelectedItem?.ToString() ?? "All";
                     string vimmSystem = systemFilter == "Xbox 360" ? "Xbox360" : (systemFilter == "Xbox" ? "Xbox" : "All");
-                    var results = await VimmScraper.SearchGamesAsync(query, vimmSystem);
+                    var results = await VimmScraper.SearchGamesAsync(query, vimmSystem, token);
                     
                     if (token.IsCancellationRequested) return;
                     
@@ -334,12 +337,12 @@ namespace XboxImageExtractor.UI
                         lvGames.Items.Add(item);
                     }
                     lvGames.EndUpdate();
-                    currentFileNameLabel.Text = $"Found {results.Count} results for '{query}'.";
+                    SetGamesInfo(results.Count > 0 ? $"Found {results.Count} results for '{query}'." : $"No games found for '{query}'.");
                 }
                 catch (Exception ex)
                 {
                     // A newer search replaced this one: say nothing. Otherwise show why it failed.
-                    if (!token.IsCancellationRequested) currentFileNameLabel.Text = $"Search failed: {ex.Message}";
+                    if (!token.IsCancellationRequested) SetGamesInfo($"Search failed: {ex.Message}");
                 }
             };
             txtSearchGames.TextChanged += (s, e) => {
@@ -348,7 +351,7 @@ namespace XboxImageExtractor.UI
                 _searchDebounceTimer.Start();
             };
             
-            btnLoadGameList = new Button { Text = "Fetch All Games", Location = new Point(550, 12), Width = 130, Height = 28 };
+            btnLoadGameList = new Button { Text = "Browse full list", Location = new Point(550, 12), Width = 130, Height = 28 };
             btnLoadGameList.Click += BtnLoadGameList_Click;
             
             btnDownloadGame = new Button { Text = "Download Selected", Location = new Point(690, 12), Width = 140, Height = 28, Enabled = false };
@@ -457,18 +460,17 @@ namespace XboxImageExtractor.UI
             pnlGamesTop.Resize += (s, e) => {
                 btnDownloadsMenu.Location = new Point(pnlGamesTop.ClientSize.Width - 50, 7);
             };
+            lblGamesInfo = new Label { AutoSize = true, Margin = new Padding(3, 6, 3, 3), Text = EmptyGamesText };
+            btnGamesRetry = new Button { Text = "Retry", AutoSize = true, Visible = false };
+            btnGamesRetry.Click += (s, e) => _gamesRetryAction?.Invoke();
+            var pnlGamesInfo = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, WrapContents = false };
+            pnlGamesInfo.Controls.Add(lblGamesInfo);
+            pnlGamesInfo.Controls.Add(btnGamesRetry);
             tabDownloader.Padding = new Padding(10);
             tabDownloader.Controls.Add(lvGames);
+            tabDownloader.Controls.Add(pnlGamesInfo);
             tabDownloader.Controls.Add(pnlGamesTop);
             
-            // Auto-load trigger
-            tabControl.SelectedIndexChanged += (s, e) => {
-                if (tabControl.SelectedTab == tabDownloader && !_gamesLoaded)
-                {
-                    _gamesLoaded = true;
-                    btnLoadGameList.PerformClick();
-                }
-            };
             // === TAB 7: MY DOWNLOADS ===
             var tabMyDownloads = new TabPage("My Downloads");
 
@@ -828,7 +830,9 @@ namespace XboxImageExtractor.UI
             if (tab.Contains(btnRefreshDownloads))
                 btnRefreshDownloads.PerformClick();
             else if (tab.Contains(btnLoadGameList))
-                btnLoadGameList.PerformClick(); // does nothing while a fetch is already running
+            {
+                if (_browseCts == null) btnLoadGameList.PerformClick(); // not while a fetch is already running (it would cancel it)
+            }
             else if (tab.Contains(cbUsbDrives))
                 RefreshUsbDrives((cbUsbDrives.SelectedItem as UsbDriveItem)?.Name);
         }
@@ -1175,14 +1179,35 @@ namespace XboxImageExtractor.UI
             }
         }
 
+        private const string EmptyGamesText = "Type a game name to search Vimm's Lair.";
+
+        // Message line above the games list; retry (if given) shows a Retry button that runs it
+        private void SetGamesInfo(string text, Action? retry = null)
+        {
+            if (IsDisposed) return;
+            lblGamesInfo.Text = text;
+            _gamesRetryAction = retry;
+            btnGamesRetry.Visible = retry != null;
+        }
+
+        // Starts the full-list fetch; while it runs the same button cancels it
         private async void BtnLoadGameList_Click(object sender, EventArgs e)
         {
-            btnLoadGameList.Enabled = false;
-            btnLoadGameList.Text = "Fetching...";
+            if (_browseCts != null)
+            {
+                _browseCts.Cancel();
+                btnLoadGameList.Enabled = false;
+                btnLoadGameList.Text = "Cancelling...";
+                return;
+            }
+            var cts = _browseCts = new CancellationTokenSource();
+            var ct = cts.Token;
+            btnLoadGameList.Text = "Cancel";
             lvGames.Items.Clear();
             _allGames.Clear();
+            SetGamesInfo("Loading the full list...");
 
-            var progress = new Progress<string>(s => currentFileNameLabel.Text = s);
+            var progress = new Progress<string>(s => { if (!IsDisposed && _browseCts == cts) SetGamesInfo(s); });
             var gamesFound = new Progress<List<VimmGame>>(batch => 
             {
                 // We add the newly discovered batch, deduplicate
@@ -1198,20 +1223,29 @@ namespace XboxImageExtractor.UI
             try
             {
                 // Scrape Xbox 360 first
-                await VimmScraper.ScrapeGamesAsync("Xbox360", progress, gamesFound);
+                await VimmScraper.ScrapeGamesAsync("Xbox360", progress, gamesFound, ct);
                 // Scrape Original Xbox second
-                await VimmScraper.ScrapeGamesAsync("Xbox", progress, gamesFound);
+                await VimmScraper.ScrapeGamesAsync("Xbox", progress, gamesFound, ct);
                 
-                currentFileNameLabel.Text = $"Loaded {_allGames.Count} games total.";
+                SetGamesInfo($"Loaded {_allGames.Count} games.");
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                SetGamesInfo($"Cancelled. {_allGames.Count} games loaded so far.");
             }
             catch (Exception ex)
             {
-                ShowError("Couldn't fetch the game list.", ex);
+                SetGamesInfo($"Couldn't load the game list: {ex.Message}", () => btnLoadGameList.PerformClick());
             }
             finally
             {
-                btnLoadGameList.Enabled = true;
-                btnLoadGameList.Text = "Fetch All Games";
+                _browseCts = null;
+                cts.Dispose();
+                if (!IsDisposed)
+                {
+                    btnLoadGameList.Enabled = true;
+                    btnLoadGameList.Text = "Browse full list";
+                }
             }
         }
 
@@ -1241,6 +1275,10 @@ namespace XboxImageExtractor.UI
                 }
             }
             lvGames.EndUpdate();
+
+            // Nothing to show: say what to do (not while a fetch is writing its own progress)
+            if (lvGames.Items.Count == 0 && _browseCts == null)
+                SetGamesInfo(string.IsNullOrEmpty(search) || search.Length < 2 ? EmptyGamesText : "No games match.");
         }
 
         private async void BtnDownloadGame_Click(object sender, EventArgs e)
@@ -1767,6 +1805,7 @@ namespace XboxImageExtractor.UI
             _settings.Maximized = WindowState == FormWindowState.Maximized;
             _settings.Save();
             _hidePanelTimer?.Dispose();
+            _browseCts?.Cancel();
             base.OnFormClosed(e);
         }
 
