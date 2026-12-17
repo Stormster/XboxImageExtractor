@@ -369,8 +369,6 @@ namespace XboxImageExtractor.UI
             btnLoadGameList.Text = "Cancel";
             _searchDebounceTimer.Stop();
             _searchCts?.Cancel();
-            txtSearchGames.Clear(); // the list is shown, not a search
-            _searchResults = null;
             var fresh = new Dictionary<string, List<VimmGame>>();
             RebuildPool(fresh);
             FilterGameList();
@@ -450,6 +448,7 @@ namespace XboxImageExtractor.UI
                 if (!IsDisposed)
                 {
                     RebuildPool(fresh); // partial games of unfinished systems stay visible
+                    if (IsCoveredBySavedList()) _searchResults = null; // the typed text now filters the saved list, no request
                     FilterGameList();
                     btnLoadGameList.Enabled = true;
                     UpdateListStatus();

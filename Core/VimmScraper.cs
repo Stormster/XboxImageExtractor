@@ -68,7 +68,8 @@ namespace XboxImageExtractor.Core
                 using var response = await _httpClient.GetAsync(url, ct);
                 if ((int)response.StatusCode == 429)
                 {
-                    var retry = response.Headers.RetryAfter?.Delta ?? DefaultRetryAfter;
+                    var ra = response.Headers.RetryAfter; // seconds, or a date
+                    var retry = ra?.Delta ?? (ra?.Date != null ? ra.Date.Value - DateTimeOffset.UtcNow : DefaultRetryAfter);
                     if (retry < TimeSpan.FromSeconds(1)) retry = DefaultRetryAfter;
                     if (retry > MaxRetryAfter) retry = MaxRetryAfter;
                     _slowDownUntilTick = Environment.TickCount64 + (long)retry.TotalMilliseconds;
