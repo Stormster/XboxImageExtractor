@@ -66,7 +66,7 @@ namespace XboxImageExtractor.Core
                 if (key == 0x00040006)
                 {
                     // media_id u32, version u32, base_version u32, title_id u32 (big endian)
-                    if (val + 0x10 <= (uint)xexData.Length)
+                    if ((long)val + 0x10 <= xexData.Length)
                     {
                         mediaId = ReadU32(xexData, (int)val).ToString("X8");
                         titleId = ReadU32(xexData, (int)val + 0x0C).ToString("X8");
