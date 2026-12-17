@@ -375,12 +375,16 @@ namespace XboxImageExtractor.UI
                 });
             }
             catch (Exception) { return; } // e.g. a disc drive that needs aligned reads: leave the IDs out
-            if (IsDisposed || !ReferenceEquals(_currentArchive, archive)) return; // another game was opened meanwhile
-            if (info.TitleId == "00000000") return; // not found in the header
-            lblTitleIdValue.Text = info.TitleId;
-            lblMediaIdValue.Text = info.MediaId;
-            gameIdsRow.Visible = true;
-            LayoutGameHeader();
+            try
+            {
+                if (IsDisposed || !ReferenceEquals(_currentArchive, archive)) return; // another game was opened meanwhile
+                if (info.TitleId == "00000000") return; // not found in the header
+                lblTitleIdValue.Text = info.TitleId;
+                lblMediaIdValue.Text = info.MediaId;
+                gameIdsRow.Visible = true;
+                LayoutGameHeader();
+            }
+            catch (Exception) { } // nobody awaits this: the IDs are only a nicety (e.g. the window just closed)
         }
 
         // Xbox 360 or original Xbox: decided by the game's start file, else by the original Xbox disc marker
