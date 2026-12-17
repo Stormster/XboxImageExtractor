@@ -36,6 +36,7 @@ namespace XboxImageExtractor.Core
         /// </summary>
         public static async Task<List<VimmGame>> SearchGamesAsync(string query, string system, CancellationToken ct = default)
         {
+            // Errors are thrown to the caller, which shows them
             var allGames = new List<VimmGame>();
             try
             {
@@ -61,7 +62,6 @@ namespace XboxImageExtractor.Core
             {
                 throw; // a newer search replaced this one
             }
-            catch { }
             return allGames;
         }
 
@@ -92,7 +92,7 @@ namespace XboxImageExtractor.Core
         }
 
         /// <summary>
-        /// Fetch a single letter page from Vimm's Lair.
+        /// Fetch a single letter page from Vimm's Lair. Throws if the page can't be loaded.
         /// URL: https://vimm.net/vault/?p=list&system=Xbox360&section=A
         /// </summary>
         public static async Task<List<VimmGame>> FetchLetterAsync(string letter, string system, CancellationToken ct = default)
@@ -108,20 +108,17 @@ namespace XboxImageExtractor.Core
             {
                 throw; // cancelled by the caller, not a failed page
             }
-            catch
-            {
-                return new List<VimmGame>();
-            }
         }
 
         /// <summary>
         /// Load all games from A-Z using the ?p=list API endpoint (not the JS-rendered pages).
-        /// Reports each letter batch incrementally.
+        /// Reports each letter batch incrementally. Returns the letters that couldn't be loaded.
         /// </summary>
-        public static async Task ScrapeGamesAsync(string system, IProgress<string> progress, IProgress<List<VimmGame>> gamesFound, CancellationToken ct = default)
+        public static async Task<List<string>> ScrapeGamesAsync(string system, IProgress<string> progress, IProgress<List<VimmGame>> gamesFound, CancellationToken ct = default)
         {
             string[] letters = { "#", "A","B","C","D","E","F","G","H","I","J","K","L","M","N","O","P","Q","R","S","T","U","V","W","X","Y","Z" };
 
+            var failedLetters = new List<string>();
             foreach (var letter in letters)
             {
                 ct.ThrowIfCancellationRequested();
@@ -139,16 +136,14 @@ namespace XboxImageExtractor.Core
                 {
                     throw;
                 }
-                catch (Exception ex)
+                catch (Exception)
                 {
-                    var errBatch = new List<VimmGame> {
-                        new VimmGame { Title = $"[ERROR] Letter {letter}: {ex.Message}", System = system, VaultId = "ERROR" }
-                    };
-                    gamesFound?.Report(errBatch);
+                    failedLetters.Add(letter); // reported to the caller, never as a fake game
                 }
 
                 await Task.Delay(200, ct); // Rate limit between letters
             }
+            return failedLetters;
         }
 
         private static List<VimmGame> ParseGamesFromHtml(string html, string system)

@@ -342,7 +342,7 @@ namespace XboxImageExtractor.UI
                 catch (Exception ex)
                 {
                     // A newer search replaced this one: say nothing. Otherwise show why it failed.
-                    if (!token.IsCancellationRequested) SetGamesInfo($"Search failed: {ex.Message}");
+                    if (!token.IsCancellationRequested) SetGamesInfo($"Search failed: {ex.Message}", () => { _searchDebounceTimer.Stop(); _searchDebounceTimer.Start(); });
                 }
             };
             txtSearchGames.TextChanged += (s, e) => {
@@ -1223,11 +1223,14 @@ namespace XboxImageExtractor.UI
             try
             {
                 // Scrape Xbox 360 first
-                await VimmScraper.ScrapeGamesAsync("Xbox360", progress, gamesFound, ct);
+                var failed = await VimmScraper.ScrapeGamesAsync("Xbox360", progress, gamesFound, ct);
                 // Scrape Original Xbox second
-                await VimmScraper.ScrapeGamesAsync("Xbox", progress, gamesFound, ct);
+                failed = failed.Concat(await VimmScraper.ScrapeGamesAsync("Xbox", progress, gamesFound, ct)).Distinct().ToList();
                 
-                SetGamesInfo($"Loaded {_allGames.Count} games.");
+                if (failed.Count > 0)
+                    SetGamesInfo($"Couldn't load some of the list (letters: {string.Join(", ", failed)}).", () => btnLoadGameList.PerformClick());
+                else
+                    SetGamesInfo($"Loaded {_allGames.Count} games.");
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
