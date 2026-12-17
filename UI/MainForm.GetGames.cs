@@ -419,7 +419,7 @@ namespace XboxImageExtractor.UI
             // Disc note: a saved list loaded with "Discs: All" has every disc, so then there is nothing to say
             if (lblDiscNote != null)
             {
-                bool allDiscs = saved.Count == slugs.Length && saved.All(sl => _savedLists[sl].DiscsAll);
+                bool allDiscs = saved.Count == slugs.Length && saved.All(sl => !NeedsDiscConfirmation(sl) || _savedLists[sl].DiscsAll);
                 lblDiscNote.Visible = !allDiscs;
                 lblDiscNote.Text = saved.Count < slugs.Length
                     ? "Searching Vimm directly shows only the first disc of multi-disc games. Load the full list once to include every disc."
