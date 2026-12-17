@@ -2,7 +2,7 @@
 
 A Windows app for Xbox 360 and original Xbox modding: open game ISOs, pull files out of them, find a game's Title ID, burn discs, and set up a softmod USB stick.
 
-**What's different in this fork:** the original sends your PC's name, plus the ISOs you open and the games you download, to the developer's database every time it runs. This version sends nothing. See [Changes in this fork](#changes-in-this-fork).
+**What's different in this fork:** the original sends your PC's name, plus the ISOs you open and the games you download, to the developer's database every time it runs. This version sends nothing, and fixes a number of safety issues and bugs. See [Changes in this fork](#changes-in-this-fork).
 
 <img width="1920" height="1039" alt="Xbox 360 ISO browser" src="https://github.com/user-attachments/assets/f1022ccc-9531-44c5-8fcc-898896402a42" />
 
@@ -18,18 +18,20 @@ Works on Windows 10 and 11 (64-bit).
 | :--- | :--- |
 | **Xbox 360 (XGD2/XGD3)** | Open an Xbox 360 ISO, browse its files, and extract a single file, a folder or the whole game. |
 | **Classic Xbox (XISO)** | The same, for original Xbox ISOs. |
-| **Games On Demand** | Read the Title ID and Media ID from a game's `default.xex`. Converting a full ISO to GOD format isn't built yet. |
+| **Games On Demand** | Read the Title ID and Media ID from a game's `default.xex` (for example, Halo 3 is `4D5307E6`). Converting a full ISO to GOD format isn't built yet. |
 | **Game Downloader** | Search Vimm's Lair for Xbox and Xbox 360 games and download them, with pause, resume and cancel. |
 | **My Downloads** | See the games you downloaded with the app, then unpack one and open it in the right tab with one click. |
 | **USB Softmod (RGH)** | Format a USB stick as FAT32 and copy softmod files onto it. |
 
 It can also:
 
-- **Burn** an extracted game folder to a DVD in a format RGH/JTAG consoles can read: right-click the folder and choose **Burn Folder to CD/DVD**.
+- **Burn** an extracted game folder to a DVD in a format RGH/JTAG consoles can read: right-click the folder and choose **Burn Folder to CD/DVD**. If you have more than one burner, it asks which one, and it checks for a blank disc with enough space first.
 - **Open a disc straight from your DVD drive** with **File → Open from DVD/CD Drive**. This needs administrator rights. Most PC drives can't read Xbox 360 game discs without modified firmware.
 - **Make a folder for each game** when you extract to the top level of a USB drive, so the stick stays tidy.
 
-Large ISOs extract quickly, and the window stays usable while they do.
+Large ISOs extract quickly, and any extract can be stopped with **Cancel** in the status bar.
+
+**Shortcuts:** drag an `.iso` onto the window to open it in the right tab · **Ctrl+O** open · **Ctrl+W** close the image · **F5** refresh the current list. The app remembers its window size and the folders you last used.
 
 ## Quick start
 
@@ -44,15 +46,29 @@ Large ISOs extract quickly, and the window stays usable while they do.
 - **The softmod files aren't part of this app.** The app downloads them from the original author's GitHub when you click the button. They run on the Xbox, not on your PC.
 - **Only download games you own.** The downloader uses Vimm's Lair. Whether downloading a game is legal where you live is up to you to check.
 - **What the app connects to:** only Vimm's Lair (when you search or download) and GitHub (when you make a softmod USB). Nothing runs in the background.
+- **Running as administrator turns off drag-and-drop.** Formatting a USB stick and reading a disc directly need administrator rights, but Windows doesn't let you drag files from Explorer into a program running as administrator. Use **File → Open ISO Image…** instead.
 
 ## Changes in this fork
 
-| | Original v1.2 | This fork |
-| :--- | :--- | :--- |
-| Sends your PC name, opened ISOs and downloaded games to a Firebase database | Every launch, with no option to turn it off | **Removed** |
-| Everything else | — | Unchanged |
+**Privacy.** The original v1.2 sends your PC's name, the ISOs you open and the games you download to a Firebase database on every launch, with no way to turn it off. That code (`Core/Analytics.cs` and its seven calls) is deleted.
 
-In code: `Core/Analytics.cs` and the seven calls to it are deleted. Nothing else changed in the program.
+**Safety fixes**
+
+- USB formatting checks the stick again just before erasing it (same serial number and size), names it clearly in the warning, defaults to **No**, and never formats the drive the app runs from. exFAT sticks are now correctly offered FAT32 formatting.
+- Files from an ISO, an archive or a download can't be written outside the folder you chose, whatever names they contain.
+- A damaged ISO can no longer crash the app.
+- Downloads never overwrite an existing file, and an interrupted download is never treated as finished.
+- Closing the app during a burn, format or softmod install is refused. Closing during a download or extract cancels it cleanly first.
+
+**Fixes and polish**
+
+- The Title ID and Media ID were swapped. They're now correct.
+- Extract and Burn work on the Classic Xbox tab without an Xbox 360 ISO open.
+- Extract can be cancelled. Burning lets you pick the drive and checks the disc and free space first.
+- Download Pause and Cancel keep working while another job runs, and there's one clear "complete" message.
+- Errors are explained in plain words, and every message is in English.
+- Drag-and-drop, keyboard shortcuts, remembered window size and folders.
+- Help → About replaces the About Me tab.
 
 ## Building from source
 
@@ -66,7 +82,7 @@ The app is written in C# with WinForms. It uses [SharpCompress](https://github.c
 
 ## Credits
 
-Xbox Image Extractor was created by **Dromex**. The original project is at [dromex1/XboxImageExtractor](https://github.com/dromex1/XboxImageExtractor). This fork only removes the analytics. All the features above are his work.
+Xbox Image Extractor was created by **Dromex**. The original project is at [dromex1/XboxImageExtractor](https://github.com/dromex1/XboxImageExtractor). The features are his work. This fork removes the analytics and adds the fixes listed above.
 
 ## License
 
