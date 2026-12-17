@@ -330,7 +330,7 @@ namespace XboxImageExtractor.UI
                     // Merge search results into master list
                     foreach (var g in results)
                     {
-                        if (!_allGames.Any(x => x.VaultId == g.VaultId))
+                        if (!_allGames.Any(x => x.Id == g.Id))
                             _allGames.Add(g);
                     }
                     
@@ -341,7 +341,7 @@ namespace XboxImageExtractor.UI
                     {
                         var item = new ListViewItem(game.Title);
                         item.SubItems.Add(game.System == "Xbox360" ? "Xbox 360" : "Xbox");
-                        item.SubItems.Add(game.VaultId);
+                        item.SubItems.Add(game.Id);
                         item.Tag = game;
                         lvGames.Items.Add(item);
                     }
@@ -1278,7 +1278,7 @@ namespace XboxImageExtractor.UI
             {
                 // We add the newly discovered batch, deduplicate
                 _allGames.AddRange(batch);
-                var dedup = _allGames.GroupBy(g => g.VaultId).Select(g => g.First()).OrderBy(g => g.Title).ToList();
+                var dedup = _allGames.GroupBy(g => g.Id).Select(g => g.First()).OrderBy(g => g.Title).ToList();
                 _allGames.Clear();
                 _allGames.AddRange(dedup);
                 // Only refresh the list if user is NOT actively searching via the search box
@@ -1344,7 +1344,7 @@ namespace XboxImageExtractor.UI
                 {
                     var item = new ListViewItem(game.Title);
                     item.SubItems.Add(game.System == "Xbox360" ? "Xbox 360" : "Xbox");
-                    item.SubItems.Add(game.VaultId);
+                    item.SubItems.Add(game.Id);
                     item.Tag = game;
                     lvGames.Items.Add(item);
                 }

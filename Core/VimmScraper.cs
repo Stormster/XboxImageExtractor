@@ -10,10 +10,13 @@ namespace XboxImageExtractor.Core
 {
     public class VimmGame
     {
+        public string Id { get; set; } = string.Empty;
         public string Title { get; set; } = string.Empty;
-        public string VaultId { get; set; } = string.Empty;
-        public string System { get; set; } = string.Empty; // "Xbox360" or "Xbox"
-        public string Url => $"https://vimm.net/vault/{VaultId}";
+        public string System { get; set; } = string.Empty; // "Xbox360", "Xbox" or "X360-D" (Xbox 360 Digital)
+        public List<string> Regions { get; set; } = new List<string>(); // flag names, or the cell text when Vimm shows no flag
+        public string Version { get; set; } = string.Empty;
+        public bool IsDigital { get; set; }                // "Digital media" (DLC, Arcade) rather than a disc
+        public string Url => $"https://vimm.net/vault/{Id}";
     }
 
     // Vimm's Lair answered 429: ask again after RetryAfter
@@ -93,66 +96,20 @@ namespace XboxImageExtractor.Core
             _httpClient.Timeout = TimeSpan.FromSeconds(20);
         }
 
+        /// <summary>The systems the app lists. Vimm's own slugs.</summary>
+        public static readonly string[] SystemSlugs = { "Xbox360", "Xbox", "X360-D" };
+
         /// <summary>
-        /// Search Vimm's Lair directly using its search endpoint.
-        /// This is the primary way to find games - it bypasses JS rendering issues.
-        /// URL: https://vimm.net/vault/?p=list&q=angry
+        /// Search Vimm's Lair (its own search page). system is a slug from SystemSlugs, or "All" for the three.
+        /// URL: https://vimm.net/vault/?p=list&amp;q=halo  (all systems)  or  ...&amp;system=Xbox360&amp;q=halo
+        /// Throws VimmRateLimitedException / VimmBlockedException / HttpRequestException; the caller shows them.
         /// </summary>
         public static async Task<List<VimmGame>> SearchGamesAsync(string query, string system, CancellationToken ct = default)
         {
-            // Errors are thrown to the caller, which shows them
-            var allGames = new List<VimmGame>();
-            try
-            {
-                // Global search - we have to fetch everything and filter by system
-                string url = $"https://vimm.net/vault/?p=list&q={Uri.EscapeDataString(query)}";
-                string html = await GetHtmlAsync(url, ct);
-                var results = ParseSearchResultsFromHtml(html);
-                
-                string systemSlug = system; // "Xbox360", "Xbox", or "All"
-                foreach (var g in results)
-                {
-                    if (systemSlug == "All" && (g.System == "Xbox360" || g.System == "Xbox"))
-                    {
-                        allGames.Add(g);
-                    }
-                    else if (g.System == systemSlug)
-                    {
-                        allGames.Add(g);
-                    }
-                }
-            }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested)
-            {
-                throw; // a newer search replaced this one
-            }
-            return allGames;
-        }
-
-        private static List<VimmGame> ParseSearchResultsFromHtml(string html)
-        {
-            var games = new List<VimmGame>();
-            // Search results have the system in the first <td>: <tr><td>Xbox360</td><td><a href= "/vault/95005">Game</a>
-            var regex = new Regex(@"<tr>\s*<td[^>]*>(.*?)</td>[^<]*<td[^>]*><a[^>]*href\s*=\s*[""']/vault/(\d{4,})[""'][^>]*>(.*?)</a>", RegexOptions.IgnoreCase | RegexOptions.Singleline);
-            var matches = regex.Matches(html);
-            var seenIds = new HashSet<string>();
-
-            foreach (Match m in matches)
-            {
-                string sys = m.Groups[1].Value.Trim();
-                // We only care about Xbox and Xbox360 right now
-                if (sys != "Xbox" && sys != "Xbox360") continue;
-
-                string vaultId = m.Groups[2].Value;
-                string rawTitle = Regex.Replace(m.Groups[3].Value, "<.*?>", string.Empty);
-                string title = System.Net.WebUtility.HtmlDecode(rawTitle).Trim();
-
-                if (string.IsNullOrWhiteSpace(title) || title.Length < 2 || seenIds.Contains(vaultId)) continue;
-
-                seenIds.Add(vaultId);
-                games.Add(new VimmGame { Title = title, VaultId = vaultId, System = sys });
-            }
-            return games;
+            bool all = system == "All";
+            string url = "https://vimm.net/vault/?p=list" + (all ? "" : $"&system={Uri.EscapeDataString(system)}") + $"&q={Uri.EscapeDataString(query)}";
+            string html = await GetHtmlAsync(url, ct);
+            return ParseRows(html, all ? null : system);
         }
 
         /// <summary>
@@ -166,7 +123,7 @@ namespace XboxImageExtractor.Core
                 string section = letter == "#" ? "number" : letter;
                 string url = $"https://vimm.net/vault/?p=list&system={system}&section={section}";
                 string html = await GetHtmlAsync(url, ct);
-                return ParseGamesFromHtml(html, system);
+                return ParseRows(html, system);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
@@ -213,35 +170,79 @@ namespace XboxImageExtractor.Core
             return failedLetters;
         }
 
-        private static List<VimmGame> ParseGamesFromHtml(string html, string system)
+        private static readonly Regex RowRegex = new Regex(@"<tr(?:\s[^>]*)?>(.*?)</tr>", RegexOptions.IgnoreCase | RegexOptions.Singleline | RegexOptions.Compiled);
+        private static readonly Regex CellRegex = new Regex(@"<td(?:\s[^>]*)?>(.*?)</td>", RegexOptions.IgnoreCase | RegexOptions.Singleline | RegexOptions.Compiled);
+        private static readonly Regex LinkRegex = new Regex(@"<a\b[^>]*\bhref\s*=\s*[""']/vault/(\d+)[""'][^>]*>(.*?)</a>", RegexOptions.IgnoreCase | RegexOptions.Singleline | RegexOptions.Compiled);
+        private static readonly Regex ImgRegex = new Regex(@"<img\b[^>]*>", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex TitleAttrRegex = new Regex(@"\btitle\s*=\s*[""']([^""']*)[""']", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex TagRegex = new Regex("<.*?>", RegexOptions.Singleline | RegexOptions.Compiled);
+
+        private static string PlainText(string html) => System.Net.WebUtility.HtmlDecode(TagRegex.Replace(html, string.Empty)).Trim();
+
+        /// <summary>
+        /// The one row parser, used for search results and letter pages.
+        /// pageSystem is the system of a per-system page (no System column); null means the all-systems
+        /// layout, where the first column is the system. Header rows (th) and other systems are skipped.
+        /// </summary>
+        public static List<VimmGame> ParseRows(string html, string? pageSystem)
         {
             var games = new List<VimmGame>();
+            var seen = new HashSet<string>();
+            int offset = pageSystem == null ? 1 : 0;
 
-            // Added \s*=\s* to handle formatting inconsistencies like href= "/vault/..."
-            var regex = new Regex(@"<a[^>]*href\s*=\s*[""']/vault/(\d{4,})[""'][^>]*>(.*?)</a>", RegexOptions.IgnoreCase | RegexOptions.Singleline);
-            var matches = regex.Matches(html);
-
-            var seenIds = new HashSet<string>();
-
-            foreach (Match m in matches)
+            foreach (Match row in RowRegex.Matches(html))
             {
-                string vaultId = m.Groups[1].Value;
-                string rawTitle = Regex.Replace(m.Groups[2].Value, "<.*?>", string.Empty);
-                string title = System.Net.WebUtility.HtmlDecode(rawTitle).Trim();
+                string rowHtml = row.Groups[1].Value;
+                if (rowHtml.Contains("<th", StringComparison.OrdinalIgnoreCase)) continue;
 
-                if (string.IsNullOrWhiteSpace(title)) continue;
-                if (title.Length < 2) continue;
-                if (seenIds.Contains(vaultId)) continue;
+                var cells = CellRegex.Matches(rowHtml);
+                if (cells.Count < offset + 3) continue; // title, region, version at least
 
-                seenIds.Add(vaultId);
+                string system = pageSystem ?? PlainText(cells[0].Groups[1].Value);
+                if (!SystemSlugs.Contains(system)) continue;
+
+                string titleCell = cells[offset].Groups[1].Value;
+                var link = LinkRegex.Match(titleCell);
+                if (!link.Success) continue;
+                string id = link.Groups[1].Value;
+                string title = PlainText(link.Groups[2].Value);
+                if (title.Length == 0 || !seen.Add(id)) continue;
+
+                // Media icon: title="Disc" or "Digital media"
+                bool digital = system == "X360-D";
+                foreach (Match img in ImgRegex.Matches(titleCell))
+                {
+                    if (img.Value.Contains("media-icon", StringComparison.OrdinalIgnoreCase))
+                    {
+                        var t = TitleAttrRegex.Match(img.Value);
+                        if (t.Success) digital = t.Groups[1].Value.Contains("Digital", StringComparison.OrdinalIgnoreCase);
+                    }
+                }
+
+                // Region: flag names, or plain text such as "Latin America" when there is no flag
+                var regions = new List<string>();
+                string regionCell = cells[offset + 1].Groups[1].Value;
+                foreach (Match img in ImgRegex.Matches(regionCell))
+                {
+                    var t = TitleAttrRegex.Match(img.Value);
+                    if (t.Success && t.Groups[1].Value.Trim().Length > 0) regions.Add(System.Net.WebUtility.HtmlDecode(t.Groups[1].Value).Trim());
+                }
+                if (regions.Count == 0)
+                {
+                    string text = PlainText(regionCell);
+                    if (text.Length > 0 && text != "-") regions.Add(text);
+                }
+
                 games.Add(new VimmGame
                 {
+                    Id = id,
                     Title = title,
-                    VaultId = vaultId,
-                    System = system
+                    System = system,
+                    Regions = regions,
+                    Version = PlainText(cells[offset + 2].Groups[1].Value),
+                    IsDigital = digital
                 });
             }
-
             return games;
         }
     }
