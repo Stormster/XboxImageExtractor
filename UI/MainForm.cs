@@ -1422,10 +1422,36 @@ namespace XboxImageExtractor.UI
                 return;
             }
 
-            var confirm = MessageBox.Show($"The system will first extract the contents ('{targetEntry.Name}') to a temporary path (~{FormatBytes(targetEntry.Size)}), and then burn the game to a blank Xbox 360 disc using native COM libraries.\n\nDo you want to continue and take control of the CD/DVD drive?", "Burn to Disc", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
-            if (confirm != DialogResult.Yes) return;
+            // Which burner? None: stop. One: use it. Several: let the user choose.
+            var recorders = DiscBurner.GetRecorders();
+            if (recorders.Count == 0)
+            {
+                MessageBox.Show("No disc burner found. Connect a CD/DVD burner and try again.", "Burn to Disc", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            RecorderInfo? recorder = recorders.Count == 1 ? recorders[0] : PickRecorder(recorders);
+            if (recorder == null) return;
 
+            // The files are copied to a temp folder first: make sure that drive has room
             string tempPath = Path.Combine(Path.GetTempPath(), "XboxImageExtractorBurn_" + Guid.NewGuid().ToString());
+            long needed = SumFileSizes(targetEntry);
+            try
+            {
+                var tempDrive = new DriveInfo(Path.GetPathRoot(tempPath)!);
+                long free = tempDrive.AvailableFreeSpace;
+                if (free < needed + 64L * 1024 * 1024)
+                {
+                    MessageBox.Show($"Not enough free space for the temporary copy. The game needs about {FormatBytes(needed)} on drive {tempDrive.Name}, but only {FormatBytes(free)} is free.\n\nFree up some space and try again.", "Not Enough Space", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+            }
+            catch (Exception ex) when (ex is IOException || ex is ArgumentException || ex is UnauthorizedAccessException)
+            {
+                // Can't read the free space (e.g. a network temp folder): go on, the copy will fail clearly if it is full
+            }
+
+            var confirm = MessageBox.Show($"The system will first extract the contents ('{targetEntry.Name}') to a temporary folder (~{FormatBytes(needed)}), and then burn the game to a blank Xbox 360 disc in {recorder.DisplayName}.\n\nDo you want to continue and take control of the CD/DVD drive?", "Burn to Disc", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+            if (confirm != DialogResult.Yes) return;
             
             bool cancelled = false;
             BeginBusy(true);
@@ -1450,10 +1476,15 @@ namespace XboxImageExtractor.UI
 
                 currentFileNameLabel.Text = "Initializing IMAPI2 module...";
                 var burnProgress = new Progress<string>(s => currentFileNameLabel.Text = s);
-                await DiscBurner.BurnFolderToDiscAsync(tempPath, burnProgress);
+                await DiscBurner.BurnFolderToDiscAsync(tempPath, burnProgress, recorder.Id);
                 
                 MessageBox.Show("Success! The game was successfully burned to an optical disc in a format intended for RGH.", "Burn Completed!", MessageBoxButtons.OK, MessageBoxIcon.Information);
 
+            }
+            catch (InvalidOperationException ex)
+            {
+                // Disc problems (no disc, not blank, too small) come with a plain English message
+                MessageBox.Show(ex.Message, "Can't Burn the Disc", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
             catch (OperationCanceledException)
             {
@@ -1470,6 +1501,43 @@ namespace XboxImageExtractor.UI
                 ResetProgressBars();
                 EndBusy(true);
             }
+        }
+
+        // Total size of the files under a directory entry
+        private static long SumFileSizes(GdfxEntry entry)
+        {
+            long total = 0;
+            foreach (var child in entry.Children)
+            {
+                if (!child.IsDirectory) total += child.Size;
+                else if (child.Name != ".." && child.Name != ".") total += SumFileSizes(child);
+            }
+            return total;
+        }
+
+        // Small dialog to choose between several burners; null if cancelled
+        private RecorderInfo? PickRecorder(IReadOnlyList<RecorderInfo> recorders)
+        {
+            using var dlg = new Form
+            {
+                Text = "Choose a Disc Burner",
+                FormBorderStyle = FormBorderStyle.FixedDialog,
+                StartPosition = FormStartPosition.CenterParent,
+                MaximizeBox = false,
+                MinimizeBox = false,
+                ShowInTaskbar = false,
+                ClientSize = new Size(380, 110)
+            };
+            var label = new Label { Text = "Burn with:", Location = new Point(15, 15), AutoSize = true };
+            var combo = new ComboBox { Location = new Point(15, 38), Width = 350, DropDownStyle = ComboBoxStyle.DropDownList };
+            foreach (var r in recorders) combo.Items.Add(r.DisplayName);
+            combo.SelectedIndex = 0;
+            var ok = new Button { Text = "OK", DialogResult = DialogResult.OK, Location = new Point(195, 72), Size = new Size(80, 28) };
+            var cancel = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel, Location = new Point(285, 72), Size = new Size(80, 28) };
+            dlg.Controls.AddRange(new Control[] { label, combo, ok, cancel });
+            dlg.AcceptButton = ok;
+            dlg.CancelButton = cancel;
+            return dlg.ShowDialog(this) == DialogResult.OK ? recorders[combo.SelectedIndex] : null;
         }
 
         private async void ExtractMenuItem_Click(object sender, EventArgs e)
