@@ -201,11 +201,11 @@ namespace XboxImageExtractor.UI
                 new ToolStripSeparator(), 
                 statusSizeLabel,
                 currentFileNameLabel,
+                btnCancelExtract,
                 currentFileLabelText,
                 currentFileProgress, 
                 overallLabelText,
-                overallProgress,
-                btnCancelExtract
+                overallProgress
             });
 
             // Tabs creation
@@ -924,7 +924,10 @@ namespace XboxImageExtractor.UI
                 if (ofd.ShowDialog() == DialogResult.OK)
                 {
                     RememberOpenFolder(ofd.FileName);
-                    await LoadClassicIsoAsync(ofd.FileName); // shows its own error
+                    if (_openingImage || _busyCount > 0 || _closeWaiting || _closeConfirmed) return; // one image at a time
+                    _openingImage = true;
+                    try { await LoadClassicIsoAsync(ofd.FileName); } // shows its own error
+                    finally { _openingImage = false; }
                 }
             }
         }
@@ -1599,7 +1602,8 @@ namespace XboxImageExtractor.UI
                     }
                     catch (Exception ex)
                     {
-                        ShowError("Couldn't extract the files.", ex, "Extract Error");
+                        if (!_closeWaiting && !_closeConfirmed && !IsDisposed)
+                            ShowError("Couldn't extract the files.", ex, "Extract Error");
                     }
                     finally
                     {
