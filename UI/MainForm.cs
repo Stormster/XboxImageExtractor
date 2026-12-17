@@ -1093,7 +1093,7 @@ namespace XboxImageExtractor.UI
                             return;
                         }
 
-                        var formatProgress = new Progress<ExtractionProgress>(p => currentFileNameLabel.Text = p.CurrentFileName);
+                        var formatProgress = new Progress<ExtractionProgress>(p => { if (!IsDisposed) currentFileNameLabel.Text = p.CurrentFileName; });
                         btnInstallSoftmod.Enabled = false;
                         bool result;
                         result = await SoftmodInstaller.FormatDriveToFat32Async(driveLetter, formatProgress);
@@ -1114,6 +1114,7 @@ namespace XboxImageExtractor.UI
                 btnInstallSoftmod.Enabled = false;
                 var installProgress = new Progress<ExtractionProgress>(p => 
                 {
+                    if (IsDisposed) return;
                     currentFileNameLabel.Text = p.CurrentFileName;
                     if (p.OverallTotalBytes > 0)
                     {
@@ -1131,14 +1132,17 @@ namespace XboxImageExtractor.UI
                 }
                 finally
                 {
-                    overallProgress.Value = 0;
-                    btnInstallSoftmod.Enabled = true;
-                    currentFileNameLabel.Text = "Idle";
+                    if (!IsDisposed)
+                    {
+                        overallProgress.Value = 0;
+                        btnInstallSoftmod.Enabled = true;
+                        currentFileNameLabel.Text = "Idle";
+                    }
                 }
             }
             finally
             {
-                btnInstallSoftmod.Enabled = true;
+                if (!IsDisposed) btnInstallSoftmod.Enabled = true;
                 EndBusy(true);
             }
         }
@@ -1478,7 +1482,7 @@ namespace XboxImageExtractor.UI
                 }
 
                 currentFileNameLabel.Text = "Initializing IMAPI2 module...";
-                var burnProgress = new Progress<string>(s => currentFileNameLabel.Text = s);
+                var burnProgress = new Progress<string>(s => { if (!IsDisposed) currentFileNameLabel.Text = s; });
                 await DiscBurner.BurnFolderToDiscAsync(tempPath, burnProgress, recorder.Id);
                 
                 MessageBox.Show("Success! The game was successfully burned to an optical disc in a format intended for RGH.", "Burn Completed!", MessageBoxButtons.OK, MessageBoxIcon.Information);
@@ -1500,8 +1504,11 @@ namespace XboxImageExtractor.UI
             finally
             {
                 try { Directory.Delete(tempPath, true); } catch { } 
-                currentFileNameLabel.Text = cancelled ? "Extraction cancelled" : "Idle";
-                ResetProgressBars();
+                if (!IsDisposed)
+                {
+                    currentFileNameLabel.Text = cancelled ? "Extraction cancelled" : "Idle";
+                    ResetProgressBars();
+                }
                 EndBusy(true);
             }
         }
@@ -1597,7 +1604,7 @@ namespace XboxImageExtractor.UI
                     finally
                     {
                         EndBusy(false);
-                        ResetProgressBars();
+                        if (!IsDisposed) ResetProgressBars();
                     }
                 }
             }
