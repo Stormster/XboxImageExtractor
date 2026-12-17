@@ -934,16 +934,16 @@ namespace XboxImageExtractor.UI
             try
             {
                 // Decide from the drive itself: exFAT or FAT16 must be reformatted too
+                // Never format or unpack onto the drive this app is running from
+                if (SoftmodInstaller.IsAppDrive(driveLetter))
+                {
+                    MessageBox.Show("The app is running from this drive. Copy it to your PC first, then try again.", "Can't Use This Drive", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+
                 bool isFat32 = string.Equals(current.DriveFormat, "FAT32", StringComparison.OrdinalIgnoreCase);
                 if (!isFat32)
                 {
-                    // Don't offer to erase the drive this app is running from
-                    if (SoftmodInstaller.IsAppDrive(driveLetter))
-                    {
-                        MessageBox.Show("The app is running from this drive. Copy it to your PC first.", "Cannot Format This Drive", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                        return;
-                    }
-
                     var askFormat = MessageBox.Show($"The USB drive {item.Describe()} is not formatted as FAT32 (required by Xbox 360).\n\nFormat it now? EVERYTHING on this drive will be PERMANENTLY ERASED!", "Format Required", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
                     if (askFormat == DialogResult.Yes)
                     {
