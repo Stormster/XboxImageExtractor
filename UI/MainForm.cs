@@ -313,7 +313,11 @@ namespace XboxImageExtractor.UI
                     lvGames.EndUpdate();
                     currentFileNameLabel.Text = $"Found {results.Count} results for '{query}'.";
                 }
-                catch { if (!token.IsCancellationRequested) currentFileNameLabel.Text = "Search failed."; }
+                catch (Exception ex)
+                {
+                    // A newer search replaced this one: say nothing. Otherwise show why it failed.
+                    if (!token.IsCancellationRequested) currentFileNameLabel.Text = $"Search failed: {ex.Message}";
+                }
             };
             txtSearchGames.TextChanged += (s, e) => {
                 _searchDebounceTimer.Stop();
@@ -580,7 +584,7 @@ namespace XboxImageExtractor.UI
                 }
                 catch (Exception ex)
                 {
-                    MessageBox.Show(ex.Message, "Unpack Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    ShowError("Couldn't unpack the download.", ex, "Unpack Error");
                 }
                 finally
                 {
@@ -670,23 +674,12 @@ namespace XboxImageExtractor.UI
 
         private async Task LoadRawDriveAsync(string drivePath)
         {
-            try
+            if (!IsAdministrator())
             {
-                if (!IsAdministrator())
-                {
-                    MessageBox.Show("Dostęp do surowych sektorów napędu wymaga uprawnień Administratora. Proszę uruchomić program jako Administrator by czytać płyty Xbox 360 bezpośrednio z interfejsu omijając blokady systemowe.", "Warning", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                }
-                
-                await LoadIsoAsync(drivePath);
+                MessageBox.Show("Dostęp do surowych sektorów napędu wymaga uprawnień Administratora. Proszę uruchomić program jako Administrator by czytać płyty Xbox 360 bezpośrednio z interfejsu omijając blokady systemowe.", "Warning", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
-            catch (UnauthorizedAccessException)
-            {
-                MessageBox.Show("Brak uprawnień. Odpal program jako Administrator.", "Odmowa Dostępu", MessageBoxButtons.OK, MessageBoxIcon.Error);
-            }
-            catch(Exception e)
-            {
-                MessageBox.Show($"Błąd z napędem: {e.Message}", "Błąd", MessageBoxButtons.OK, MessageBoxIcon.Error);
-            }
+
+            await LoadIsoAsync(drivePath); // shows its own error
         }
 
         private bool IsAdministrator()
@@ -728,7 +721,8 @@ namespace XboxImageExtractor.UI
             }
             catch (Exception ex)
             {
-                MessageBox.Show($"Loading failed: {ex.Message}", "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                bool isDrive = filePath.StartsWith(@"\\.\");
+                ShowError(isDrive ? "Couldn't read the disc." : "Couldn't open the ISO.", ex, "Open ISO");
                 CloseCurrentIso();
                 return false;
             }
@@ -768,7 +762,7 @@ namespace XboxImageExtractor.UI
                 _currentClassicArchive?.Dispose();
                 _currentClassicArchive = null;
                 currentFileNameLabel.Text = "Idle";
-                MessageBox.Show($"Loading failed: {ex.Message}", "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                ShowError("Couldn't open the Classic Xbox ISO.", ex, "Open ISO");
                 return false;
             }
             finally
@@ -827,7 +821,7 @@ namespace XboxImageExtractor.UI
                     }
                     catch (Exception ex)
                     {
-                        MessageBox.Show($"XEX module parsing error: {ex.Message}", "XEX Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                        ShowError("Couldn't read the XEX file from this ISO.", ex, "XEX Error");
                     }
                     finally
                     {
@@ -992,7 +986,7 @@ namespace XboxImageExtractor.UI
                 }
                 catch (Exception ex)
                 {
-                    MessageBox.Show($"An error occurred while downloading or extracting mod files: {ex.Message}", "Network Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    ShowError("Couldn't download or copy the softmod files.", ex); // title follows the error type: only a real network failure says Network Error
                 }
                 finally
                 {
@@ -1039,7 +1033,7 @@ namespace XboxImageExtractor.UI
             }
             catch (Exception ex)
             {
-                MessageBox.Show($"Failed to fetch game list: {ex.Message}", "Scraper Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                ShowError("Couldn't fetch the game list.", ex);
             }
             finally
             {
@@ -1301,7 +1295,7 @@ namespace XboxImageExtractor.UI
             }
             catch (Exception ex)
             {
-                MessageBox.Show($"Burning operation failed: {ex.Message}", "Error IMAPI2 / Extractor", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                ShowError("Couldn't burn the disc.", ex, "Burn Error");
             }
             finally
             {
@@ -1354,7 +1348,7 @@ namespace XboxImageExtractor.UI
                     }
                     catch (Exception ex)
                     {
-                        MessageBox.Show($"Decoder error: {ex.Message}", "Extraction Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                        ShowError("Couldn't extract the files.", ex, "Extract Error");
                     }
                     finally
                     {
@@ -1494,6 +1488,36 @@ namespace XboxImageExtractor.UI
             treeView.Enabled = enable;
             listView.Enabled = enable;
             this.UseWaitCursor = !enable;
+        }
+
+        // Plain sentence on top, technical reason below in smaller text. The title says what kind of problem it is.
+        private void ShowError(string whatFailed, Exception ex, string? title = null)
+        {
+            if (IsDisposed) return;
+            title ??= ex switch
+            {
+                HttpRequestException => "Network Error",
+                UnauthorizedAccessException => "Access Denied",
+                IOException => "File Error",
+                _ => "Error"
+            };
+            try
+            {
+                var page = new TaskDialogPage
+                {
+                    Caption = title,
+                    Heading = whatFailed,
+                    Text = "Details: " + ex.Message,
+                    Icon = TaskDialogIcon.Error,
+                    Buttons = { TaskDialogButton.OK }
+                };
+                TaskDialog.ShowDialog(this, page);
+            }
+            catch (Exception)
+            {
+                // Task dialogs unavailable: fall back to a plain box
+                MessageBox.Show($"{whatFailed}\n\nDetails: {ex.Message}", title, MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
         }
 
         private string FormatBytes(long bytes)
