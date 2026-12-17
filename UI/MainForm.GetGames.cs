@@ -137,7 +137,9 @@ namespace XboxImageExtractor.UI
             lvGames.Columns.Add("Type", 60);
             lvGames.Columns.Add("Region", 140);
             lvGames.Columns.Add("Version", 60);
-            _gamesSorter = new ListViewSorter(lvGames, (item, col) => item.SubItems[col].Text);
+            lvGames.Columns.Add("Disc", 45);
+            // The Disc column sorts as a number (blank = disc 1); the others as text
+            _gamesSorter = new ListViewSorter(lvGames, (item, col) => col == 5 ? (IComparable)(item.Tag is VimmGame g ? g.Disc : 1) : item.SubItems[col].Text);
             lvGames.MouseDoubleClick += (s, e) => { if (lvGames.GetItemAt(e.X, e.Y) != null) OpenSelectedOnVimm(); };
             lvGames.SelectedIndexChanged += (s, e) => { btnOpenOnVimm.Enabled = lvGames.SelectedItems.Count > 0; };
 
@@ -194,11 +196,11 @@ namespace XboxImageExtractor.UI
         }
 
         // Opens a vimm.net page in the user's default browser
-        private static readonly Regex VimmVaultUrl = new Regex(@"\Ahttps://vimm\.net/vault/(?:[0-9]{1,9})?\z", RegexOptions.Compiled);
+        private static readonly Regex VimmVaultUrl = new Regex(@"\Ahttps://vimm\.net/vault/(?:[0-9]{1,9}(?:\?disc=(?:[2-9]|[1-9][0-9]))?)?\z", RegexOptions.Compiled);
 
         private void OpenInBrowser(string url)
         {
-            if (!VimmVaultUrl.IsMatch(url)) return; // only ever https://vimm.net/vault/ or a game page with ASCII digits
+            if (!VimmVaultUrl.IsMatch(url)) return; // only ever https://vimm.net/vault/, a game page, or a game page with ?disc=2 to 99 (ASCII digits)
             try
             {
                 Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
@@ -288,11 +290,11 @@ namespace XboxImageExtractor.UI
             foreach (var slug in VimmScraper.SystemSlugs)
             {
                 if (fresh != null && fresh.TryGetValue(slug, out var list))
-                    foreach (var g in list) pool[g.Id] = g;
+                    foreach (var g in list) pool[$"{g.Id}/{g.Disc}"] = g;
                 if (_savedLists.TryGetValue(slug, out var saved))
-                    foreach (var g in saved.Games) pool.TryAdd(g.Id, g);
+                    foreach (var g in saved.Games) pool.TryAdd($"{g.Id}/{g.Disc}", g);
             }
-            _allGames = pool.Values.OrderBy(g => g.Title, StringComparer.OrdinalIgnoreCase).ToList();
+            _allGames = pool.Values.OrderBy(g => g.Title, StringComparer.OrdinalIgnoreCase).ThenBy(g => g.Disc).ToList();
         }
 
         // "Game list saved <date>." for the chosen system, and Browse becomes Refresh once it is saved
@@ -438,7 +440,7 @@ namespace XboxImageExtractor.UI
                     failedPages += failedHere;
                     if (failedHere == 0 && list.Count > 0)
                     {
-                        var saved = new SavedGameList { System = slug, SavedUtc = DateTime.UtcNow, Games = list.GroupBy(g => g.Id).Select(g => g.First()).ToList() };
+                        var saved = new SavedGameList { System = slug, SavedUtc = DateTime.UtcNow, Games = list.GroupBy(g => (g.Id, g.Disc)).Select(g => g.First()).ToList() };
                         if (VimmListStore.Save(saved)) { _savedLists[slug] = saved; savedSystems++; }
                         else _savedLists[slug] = saved; // still used this session
                         fresh.Remove(slug);
@@ -503,6 +505,7 @@ namespace XboxImageExtractor.UI
             item.SubItems.Add(g.IsDigital ? "Digital" : "Disc");
             item.SubItems.Add(string.Join(", ", g.Regions));
             item.SubItems.Add(g.Version);
+            item.SubItems.Add(g.Disc > 1 ? g.Disc.ToString() : string.Empty);
             item.Tag = g; // Tag keeps the Vimm id
             return item;
         }
@@ -518,7 +521,7 @@ namespace XboxImageExtractor.UI
                 ? _searchResults
                 : _allGames.Where(g => slugs.Contains(g.System)
                     && (search.Length == 0 || g.Title.Contains(search, StringComparison.OrdinalIgnoreCase)));
-            var shown = source.Where(MatchesRegion).OrderBy(g => g.Title, StringComparer.OrdinalIgnoreCase).ToList();
+            var shown = source.Where(MatchesRegion).OrderBy(g => g.Title, StringComparer.OrdinalIgnoreCase).ThenBy(g => g.Disc).ToList();
 
             lvGames.BeginUpdate();
             lvGames.Items.Clear();

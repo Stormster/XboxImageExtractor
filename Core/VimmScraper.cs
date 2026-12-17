@@ -16,7 +16,8 @@ namespace XboxImageExtractor.Core
         public List<string> Regions { get; set; } = new List<string>(); // flag names, or the cell text when Vimm shows no flag
         public string Version { get; set; } = string.Empty;
         public bool IsDigital { get; set; }                // "Digital media" (DLC, Arcade) rather than a disc
-        public string Url => $"https://vimm.net/vault/{Id}";
+        public int Disc { get; set; } = 1;                 // 1 = the first (or only) disc; later discs are 2 to 99
+        public string Url => Disc > 1 ? $"https://vimm.net/vault/{Id}?disc={Disc}" : $"https://vimm.net/vault/{Id}";
     }
 
     // Vimm's Lair answered 429: ask again after RetryAfter
@@ -156,7 +157,8 @@ namespace XboxImageExtractor.Core
 
         private static readonly Regex RowRegex = new Regex(@"<tr(?:\s[^>]*)?>(.*?)</tr>", RegexOptions.IgnoreCase | RegexOptions.Singleline | RegexOptions.Compiled);
         private static readonly Regex CellRegex = new Regex(@"<td(?:\s[^>]*)?>(.*?)</td>", RegexOptions.IgnoreCase | RegexOptions.Singleline | RegexOptions.Compiled);
-        private static readonly Regex LinkRegex = new Regex(@"<a\b[^>]*\bhref\s*=\s*[""']/vault/([0-9]{1,9})[""'][^>]*>(.*?)</a>", RegexOptions.IgnoreCase | RegexOptions.Singleline | RegexOptions.Compiled);
+        private static readonly Regex LinkRegex = new Regex(@"<a\b[^>]*\bhref\s*=\s*[""']/vault/([0-9]{1,9})(?:\?disc=([0-9]{1,2}))?[""'][^>]*>(.*?)</a>", RegexOptions.IgnoreCase | RegexOptions.Singleline | RegexOptions.Compiled);
+        private static readonly Regex DiscBadgeRegex = new Regex(@"\btitle\s*=\s*[""']Disc ([0-9]{1,2})[""']", RegexOptions.IgnoreCase | RegexOptions.Compiled);
         private static readonly Regex ImgRegex = new Regex(@"<img\b[^>]*>", RegexOptions.IgnoreCase | RegexOptions.Compiled);
         private static readonly Regex TitleAttrRegex = new Regex(@"\btitle\s*=\s*[""']([^""']*)[""']", RegexOptions.IgnoreCase | RegexOptions.Compiled);
         private static readonly Regex TagRegex = new Regex("<.*?>", RegexOptions.Singleline | RegexOptions.Compiled);
@@ -189,8 +191,20 @@ namespace XboxImageExtractor.Core
                 var link = LinkRegex.Match(titleCell);
                 if (!link.Success) continue;
                 string id = link.Groups[1].Value;
-                string title = PlainText(link.Groups[2].Value);
-                if (title.Length == 0 || !seen.Add(id)) continue;
+                string title = PlainText(link.Groups[3].Value);
+
+                // Later discs: ?disc=N in the link and/or a "Disc N" badge beside it. Only 1 to 99 counts, anything else is disc 1.
+                int disc = 1;
+                if (link.Groups[2].Success)
+                {
+                    if (int.TryParse(link.Groups[2].Value, out int fromLink) && fromLink >= 1) disc = fromLink;
+                }
+                else
+                {
+                    var badge = DiscBadgeRegex.Match(titleCell);
+                    if (badge.Success && int.TryParse(badge.Groups[1].Value, out int fromBadge) && fromBadge >= 1) disc = fromBadge;
+                }
+                if (title.Length == 0 || !seen.Add($"{id}/{disc}")) continue;
 
                 // Media icon: title="Disc" or "Digital media"
                 bool digital = system == "X360-D";
@@ -224,7 +238,8 @@ namespace XboxImageExtractor.Core
                     System = system,
                     Regions = regions,
                     Version = PlainText(cells[offset + 2].Groups[1].Value),
-                    IsDigital = digital
+                    IsDigital = digital,
+                    Disc = disc
                 });
             }
             return games;

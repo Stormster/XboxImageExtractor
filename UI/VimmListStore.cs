@@ -39,7 +39,11 @@ namespace XboxImageExtractor.UI
                 list.Games = list.Games
                     .Where(g => g != null && Regex.IsMatch(g.Id ?? "", @"\A[0-9]{1,9}\z") && !string.IsNullOrWhiteSpace(g.Title) && g.System == slug)
                     .ToList();
-                foreach (var g in list.Games) g.Regions ??= new List<string>();
+                foreach (var g in list.Games)
+                {
+                    g.Regions ??= new List<string>();
+                    if (g.Disc < 1 || g.Disc > 99) g.Disc = 1; // missing (older files) or out of range: first disc
+                }
                 return list.Games.Count > 0 ? list : null;
             }
             catch (Exception) { return null; }
