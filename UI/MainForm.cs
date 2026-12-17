@@ -1837,7 +1837,12 @@ namespace XboxImageExtractor.UI
                     result = result.Substring(0, 42);
             }
             result = result.TrimEnd(' ', '.'); // Windows can't make folders that end in a space or dot
-            return result.Length == 0 ? "Game" : result;
+            if (result.Length == 0) return "Game";
+            // CON, NUL, COM1... can't be folder names on Windows, with or without an extension
+            // (the "_" goes right after the device word: "CON.x_" would still be the CON device)
+            if (System.Text.RegularExpressions.Regex.IsMatch(result, @"^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+                result = System.Text.RegularExpressions.Regex.Replace(result.Substring(0, Math.Min(result.Length, 41)), @"^\w+?(?=\.|$)", "$&_");
+            return result;
         }
 
         // A folder name under root that won't mix with another game: the name itself if the folder is
