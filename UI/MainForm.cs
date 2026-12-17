@@ -104,6 +104,8 @@ namespace XboxImageExtractor.UI
             openIsoMenuItem.ShortcutKeys = Keys.Control | Keys.O;
             closeIsoMenuItem.ShortcutKeys = Keys.Control | Keys.W;
 
+            // A placeholder so the submenu arrow shows; the drives are listed when it opens
+            openDvdMenuItem.DropDownItems.Add(new ToolStripMenuItem("Looking for drives\u2026") { Enabled = false });
             fileMenu.DropDownItems.Add(openIsoMenuItem);
             fileMenu.DropDownItems.Add(openDvdMenuItem);
             fileMenu.DropDownItems.Add(closeIsoMenuItem);
@@ -840,6 +842,7 @@ namespace XboxImageExtractor.UI
             
             GdfxEntry entry = (GdfxEntry)e.Node.Tag;
             PopulateListView(entry);
+            UpdateGameButtons(); // after the list is refilled, so an old list pick doesn't count
         }
 
         private void PopulateListView(GdfxEntry directory) => FillIsoList(listView, directory);

@@ -183,6 +183,7 @@ namespace XboxImageExtractor.UI
                 View = View.Details,
                 FullRowSelect = true,
                 MultiSelect = false, // Extract works on one item
+                HideSelection = false, // stays visible while the toolbar or a dialog has the focus
                 BorderStyle = BorderStyle.None,
                 SmallImageList = fileIcons,
                 ContextMenuStrip = itemContextMenu
@@ -205,12 +206,11 @@ namespace XboxImageExtractor.UI
             tabGame.Controls.Add(gameLoadedPanel);
             tabGame.Controls.Add(gameEmptyPanel);
 
-            treeView.AfterSelect += (s, e) => UpdateGameButtons();
             listView.SelectedIndexChanged += (s, e) => UpdateGameButtons();
             return tabGame;
         }
 
-        // The Name column takes the width the other columns leave, so there is no sideways scrolling
+        // The Name column takes the width the other columns leave, so there is no sideways scrolling,
         private bool _fittingColumns;
         private void FitNameColumn()
         {
@@ -221,7 +221,8 @@ namespace XboxImageExtractor.UI
                 int others = 0;
                 for (int i = 1; i < listView.Columns.Count; i++) others += listView.Columns[i].Width;
                 // Room for the scroll bar is kept, so the columns still fit when it shows up
-                int w = Math.Max(Dp(160), listView.Width - others - SystemInformation.VerticalScrollBarWidth - 4);
+                // and on very wide windows it stops at 560 px so sizes stay near their names
+                int w = Math.Clamp(listView.Width - others - SystemInformation.VerticalScrollBarWidth - 4, Dp(160), Dp(560));
                 if (listView.Columns[0].Width != w) listView.Columns[0].Width = w;
             }
             finally { _fittingColumns = false; }
@@ -233,7 +234,7 @@ namespace XboxImageExtractor.UI
             var caption = new Label { Text = name, AutoSize = true, ForeColor = Theme.MutedText, Font = new Font("Segoe UI", 9.5f), Margin = new Padding(row.Controls.Count == 0 ? 0 : 18, 5, 4, 0) };
             var value = new Label { Text = "", AutoSize = true, ForeColor = Theme.Text, Font = new Font("Segoe UI Semibold", 9.5f), Margin = new Padding(0, 5, 6, 0) };
             _tips.SetToolTip(caption, tip);
-            var copy = new FlatButton("Copy") { AutoSize = false, Size = new Size(Dp(52), Dp(26)), Font = new Font("Segoe UI", 8.5f), Margin = new Padding(0, Dp(1), 0, 0) };
+            var copy = new FlatButton("Copy") { AutoSize = false, Size = new Size(Dp(64), Dp(26)), Font = new Font("Segoe UI", 8.5f), Margin = new Padding(0, Dp(1), 0, 0) };
             _tips.SetToolTip(copy, "Copy " + name + " to the clipboard");
             copy.Click += async (s, e) =>
             {

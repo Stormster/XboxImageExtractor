@@ -145,11 +145,11 @@ namespace XboxImageExtractor.UI
             finally { _homeLayingOut = false; }
         }
 
-        // Shows the recent games that still exist; missing files are dropped from the list
+        // Shows the recent games that still exist. Missing ones are only hidden, so a game on an
+        // unplugged drive comes back when the drive does.
         private void RefreshRecentList()
         {
             if (IsDisposed) return;
-            _settings.RecentFiles.RemoveAll(p => string.IsNullOrWhiteSpace(p) || !File.Exists(p));
 
             homeScroll.SuspendLayout();
             foreach (var old in _recentRows)
@@ -159,7 +159,7 @@ namespace XboxImageExtractor.UI
             }
             _recentRows.Clear();
 
-            foreach (string path in _settings.RecentFiles.Take(MaxRecentFiles))
+            foreach (string path in _settings.RecentFiles.Where(p => !string.IsNullOrWhiteSpace(p) && File.Exists(p)).Take(MaxRecentFiles))
             {
                 var row = new ListRow(GameDisplayName(path), Path.GetDirectoryName(path) ?? "");
                 _tips.SetToolTip(row, path);
