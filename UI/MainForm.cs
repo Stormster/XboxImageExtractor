@@ -24,6 +24,8 @@ namespace XboxImageExtractor.UI
         private TreeView treeView;
         private ListView listView;
         private TabControl tabControl;
+        private TabPage tab360;
+        private TabPage tabClassic;
         private ColumnHeader colName;
         private ColumnHeader colSize;
         private ColumnHeader colAttr;
@@ -60,8 +62,9 @@ namespace XboxImageExtractor.UI
         private bool _closeConfirmed;             // user already said "cancel and close"
         private bool _closeWaiting;               // waiting for jobs to stop before closing
         private bool _isDownloading = false;
+        private System.Windows.Forms.Timer _hidePanelTimer; // hides the download panel 15 s after a download ends
         private int _busyCount;     // long jobs in progress (extract, burn, format, softmod)
-        private int _criticalCount; // of those, jobs that must never be cut off (burn, format)
+        private int _criticalCount; // of those, jobs that must never be cut off (burn, format, softmod install)
         private bool _gamesLoaded = false;
         private System.Windows.Forms.Timer _searchDebounceTimer;
         private CancellationTokenSource _searchCts;
@@ -85,11 +88,14 @@ namespace XboxImageExtractor.UI
         private ToolStripMenuItem burnMenuItem;
 
         private GdfxArchive _currentArchive;
+        private bool _openingImage; // an ISO is being opened (File > Open or drop)
+        private readonly AppSettings _settings = AppSettings.Load();
 
         public MainForm()
         {
             InitializeComponent();
             SetupEventHandlers();
+            ApplyWindowSettings();
         }
 
         private void InitializeComponent()
@@ -108,6 +114,8 @@ namespace XboxImageExtractor.UI
             exitMenuItem = new ToolStripMenuItem("Exit");
             
             closeIsoMenuItem.Enabled = false;
+            openIsoMenuItem.ShortcutKeys = Keys.Control | Keys.O;
+            closeIsoMenuItem.ShortcutKeys = Keys.Control | Keys.W;
 
             fileMenu.DropDownItems.Add(openIsoMenuItem);
             fileMenu.DropDownItems.Add(openDvdMenuItem);
@@ -115,6 +123,12 @@ namespace XboxImageExtractor.UI
             fileMenu.DropDownItems.Add(new ToolStripSeparator());
             fileMenu.DropDownItems.Add(exitMenuItem);
             menuStrip.Items.Add(fileMenu);
+
+            var helpMenu = new ToolStripMenuItem("Help");
+            var aboutMenuItem = new ToolStripMenuItem("About...");
+            aboutMenuItem.Click += (s, e) => { using var about = new AboutDialog(); about.ShowDialog(this); };
+            helpMenu.DropDownItems.Add(aboutMenuItem);
+            menuStrip.Items.Add(helpMenu);
 
             // Context Menu
             itemContextMenu = new ContextMenuStrip();
@@ -184,10 +198,10 @@ namespace XboxImageExtractor.UI
 
             // Tabs creation
             tabControl = new TabControl { Dock = DockStyle.Fill };
-            var tab360 = new TabPage("Xbox 360 (XGD2/XGD3)");
+            tab360 = new TabPage("Xbox 360 (XGD2/XGD3)");
             tab360.Controls.Add(splitContainer);
             
-            var tabClassic = new TabPage("Classic Xbox (XISO)");
+            tabClassic = new TabPage("Classic Xbox (XISO)");
             
             splitContainerClassic = new SplitContainer { Dock = DockStyle.Fill, SplitterDistance = 300, Visible = false };
             treeViewClassic = new TreeView { Dock = DockStyle.Fill, HideSelection = false, ContextMenuStrip = itemContextMenu };
@@ -310,7 +324,11 @@ namespace XboxImageExtractor.UI
                     lvGames.EndUpdate();
                     currentFileNameLabel.Text = $"Found {results.Count} results for '{query}'.";
                 }
-                catch { if (!token.IsCancellationRequested) currentFileNameLabel.Text = "Search failed."; }
+                catch (Exception ex)
+                {
+                    // A newer search replaced this one: say nothing. Otherwise show why it failed.
+                    if (!token.IsCancellationRequested) currentFileNameLabel.Text = $"Search failed: {ex.Message}";
+                }
             };
             txtSearchGames.TextChanged += (s, e) => {
                 _searchDebounceTimer.Stop();
@@ -337,7 +355,7 @@ namespace XboxImageExtractor.UI
                 Cursor = Cursors.Hand
             };
             btnDownloadsMenu.FlatAppearance.BorderSize = 0;
-            btnDownloadsMenu.Click += (s, e) => { pnlDownloadNotification.Visible = !pnlDownloadNotification.Visible; pnlDownloadNotification.BringToFront(); };
+            btnDownloadsMenu.Click += (s, e) => { pnlDownloadNotification.Visible = !pnlDownloadNotification.Visible; };
             
             lvGames = new ListView 
             { 
@@ -357,37 +375,34 @@ namespace XboxImageExtractor.UI
             // Download notification panel (Chrome-style dropdown menu)
             pnlDownloadNotification = new Panel 
             { 
-                Size = new Size(320, 115), 
+                Height = 130,
+                Dock = DockStyle.Bottom, // sits above the status bar, outside the tab control, so it stays usable while the tabs are locked
                 BackColor = Color.FromArgb(240, 240, 240),
                 BorderStyle = BorderStyle.FixedSingle,
-                Visible = false,
-                Anchor = AnchorStyles.Top | AnchorStyles.Right
+                Visible = false
             };
-            lblDownloadStatus = new Label 
-            { 
-                ForeColor = Color.Black, 
-                Location = new Point(10, 10), 
-                Size = new Size(300, 35), 
+            _hidePanelTimer = new System.Windows.Forms.Timer { Interval = 15000 };
+            _hidePanelTimer.Tick += (s, e) =>
+            {
+                _hidePanelTimer.Stop();
+                if (IsDisposed || _isDownloading) return;
+                pnlDownloadNotification.Visible = false;
+                lblDownloadStatus.ForeColor = Color.Black;
+            };
+            lblDownloadStatus = new Label
+            {
+                ForeColor = Color.Black,
+                Dock = DockStyle.Fill,
+                AutoEllipsis = true, // a long title must not push the size line out
                 Text = "No active downloads."
             };
-            pbDownload = new ProgressBar 
-            { 
-                Location = new Point(10, 50), 
-                Size = new Size(300, 35), 
-                Style = ProgressBarStyle.Continuous 
-            };
-            btnPauseDownload = new Button
+            pbDownload = new ProgressBar
             {
-                Text = "Pause",
-                Location = new Point(10, 75),
-                Size = new Size(140, 28)
+                Dock = DockStyle.Fill,
+                Style = ProgressBarStyle.Continuous
             };
-            btnCancelDownload = new Button
-            {
-                Text = "Cancel",
-                Location = new Point(170, 75),
-                Size = new Size(140, 28)
-            };
+            btnPauseDownload = new Button { Text = "Pause", Dock = DockStyle.Fill };
+            btnCancelDownload = new Button { Text = "Cancel", Dock = DockStyle.Fill };
 
             btnPauseDownload.Click += (s, e) => {
                 GameDownloader.IsPaused = !GameDownloader.IsPaused;
@@ -398,36 +413,28 @@ namespace XboxImageExtractor.UI
                 btnCancelDownload.Enabled = false;
             };
 
-            pnlDownloadNotification.Controls.Add(lblDownloadStatus);
-
-            btnPauseDownload = new Button
+            // Status text on top, progress bar under it, the two buttons in a row at the bottom
+            var downloadLayout = new TableLayoutPanel
             {
-                Text = "Pause",
-                Location = new Point(10, 75),
-                Size = new Size(140, 28)
+                Dock = DockStyle.Left,
+                Width = 340,
+                ColumnCount = 2,
+                RowCount = 3,
+                Padding = new Padding(6)
             };
-            btnCancelDownload = new Button
-            {
-                Text = "Cancel",
-                Location = new Point(170, 75),
-                Size = new Size(140, 28)
-            };
+            downloadLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+            downloadLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+            downloadLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            downloadLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 24));
+            downloadLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 34));
+            downloadLayout.Controls.Add(lblDownloadStatus, 0, 0);
+            downloadLayout.SetColumnSpan(lblDownloadStatus, 2);
+            downloadLayout.Controls.Add(pbDownload, 0, 1);
+            downloadLayout.SetColumnSpan(pbDownload, 2);
+            downloadLayout.Controls.Add(btnPauseDownload, 0, 2);
+            downloadLayout.Controls.Add(btnCancelDownload, 1, 2);
+            pnlDownloadNotification.Controls.Add(downloadLayout);
 
-            btnPauseDownload.Click += (s, e) => {
-                XboxImageExtractor.Core.GameDownloader.IsPaused = !XboxImageExtractor.Core.GameDownloader.IsPaused;
-                btnPauseDownload.Text = XboxImageExtractor.Core.GameDownloader.IsPaused ? "Resume" : "Pause";
-            };
-            btnCancelDownload.Click += (s, e) => {
-                _downloadCts?.Cancel();
-                btnCancelDownload.Enabled = false;
-            };
-
-            pnlDownloadNotification.Controls.Add(btnPauseDownload);
-            pnlDownloadNotification.Controls.Add(btnCancelDownload);
-            pnlDownloadNotification.Controls.Add(pbDownload);
-            pnlDownloadNotification.Controls.Add(btnPauseDownload);
-            pnlDownloadNotification.Controls.Add(btnCancelDownload);
-            
             tabDownloader.Controls.Add(lblFilter);
             tabDownloader.Controls.Add(cbSystemFilter);
             tabDownloader.Controls.Add(lblSearch);
@@ -435,13 +442,10 @@ namespace XboxImageExtractor.UI
             tabDownloader.Controls.Add(btnLoadGameList);
             tabDownloader.Controls.Add(btnDownloadGame);
             tabDownloader.Controls.Add(btnDownloadsMenu);
-            tabDownloader.Controls.Add(pnlDownloadNotification);
             tabDownloader.Controls.Add(lvGames);
             
-            // Position notification panel strictly below the dropdown button
             tabDownloader.Resize += (s, e) => {
                 btnDownloadsMenu.Location = new Point(tabDownloader.ClientSize.Width - 60, 10);
-                pnlDownloadNotification.Location = new Point(tabDownloader.ClientSize.Width - 340, 50);
             };
             
             // Auto-load trigger
@@ -452,23 +456,6 @@ namespace XboxImageExtractor.UI
                     btnLoadGameList.PerformClick();
                 }
             };
-            // === TAB 6: ABOUT ME ===
-            var tabAbout = new TabPage("About Me");
-            var lblTitle = new Label { Text = "Xbox Image Extractor (GDFX/XISO)", Font = new Font("Segoe UI", 16, FontStyle.Bold), AutoSize = true, Location = new Point(20, 20) };
-            var lblCreator = new Label { Text = "Created by: Dromex", Font = new Font("Segoe UI", 12), AutoSize = true, Location = new Point(20, 60) };
-            var lblIgTitle = new Label { Text = "Follow me on Instagram:", Font = new Font("Segoe UI", 12), AutoSize = true, Location = new Point(20, 100) };
-            
-            var linkIg = new LinkLabel { Text = "@dromex__", Font = new Font("Segoe UI", 12, FontStyle.Bold), AutoSize = true, Location = new Point(190, 100) };
-            linkIg.LinkClicked += (s, e) => Process.Start(new ProcessStartInfo("https://www.instagram.com/dromex__/") { UseShellExecute = true });
-            
-            var lblThanks = new Label { Text = "Thank you for using my tool to preserve Xbox history!", Font = new Font("Segoe UI", 10, FontStyle.Italic), AutoSize = true, Location = new Point(20, 150) };
-            
-            tabAbout.Controls.Add(lblTitle);
-            tabAbout.Controls.Add(lblCreator);
-            tabAbout.Controls.Add(lblIgTitle);
-            tabAbout.Controls.Add(linkIg);
-            tabAbout.Controls.Add(lblThanks);
-
             // === TAB 7: MY DOWNLOADS ===
             var tabMyDownloads = new TabPage("My Downloads");
 
@@ -546,6 +533,7 @@ namespace XboxImageExtractor.UI
 
                 var progress = new Progress<int>(p =>
                 {
+                    if (IsDisposed) return;
                     pbExtract.Value = Math.Min(p, 100);
                     lblExtractStatus.Text = $"Extracting ISO... {p}%";
                 });
@@ -568,19 +556,22 @@ namespace XboxImageExtractor.UI
                     // Back on the UI thread: load the ISO and wait for it to finish (not if the window is closing)
                     if (readyIso != null && !unpackToken.IsCancellationRequested)
                     {
+                        bool loaded;
                         if (readyClassic)
                         {
                             tabControl.SelectedTab = tabClassic;
-                            await LoadClassicIsoAsync(readyIso);
+                            loaded = await LoadClassicIsoAsync(readyIso);
                         }
                         else
                         {
                             tabControl.SelectedTab = tab360;
-                            await LoadIsoAsync(readyIso);
+                            loaded = await LoadIsoAsync(readyIso);
                         }
-                        MessageBox.Show(
-                            "ISO extracted and loaded!\n\nNow select the root directory (e.g. your USB drive letter) in Extract to copy all game files to your pendrive.",
-                            "Ready for Export", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                        // Success only if the ISO really loaded (a failed load already showed its error)
+                        if (loaded)
+                            MessageBox.Show(
+                                "ISO extracted and loaded!\n\nNow select the root directory (e.g. your USB drive letter) in Extract to copy all game files to your pendrive.",
+                                "Ready for Export", MessageBoxButtons.OK, MessageBoxIcon.Information);
                     }
                 }
                 catch (OperationCanceledException)
@@ -589,14 +580,19 @@ namespace XboxImageExtractor.UI
                 }
                 catch (Exception ex)
                 {
-                    MessageBox.Show(ex.Message, "Unpack Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    // While the window waits to close, nobody wants an error box
+                    if (!_closeWaiting && !_closeConfirmed && !IsDisposed)
+                        ShowError("Couldn't unpack the download.", ex, "Unpack Error");
                 }
                 finally
                 {
                     EndBusy(false);
-                    pbExtract.Visible = false;
-                    lblExtractStatus.Text = "Done!";
-                    btnRefreshDownloads.Enabled = true;
+                    if (!IsDisposed) // the window may already be gone
+                    {
+                        pbExtract.Visible = false;
+                        lblExtractStatus.Text = "Done!";
+                        btnRefreshDownloads.Enabled = true;
+                    }
                 }
             };
 
@@ -617,19 +613,22 @@ namespace XboxImageExtractor.UI
             tabControl.TabPages.Add(tabSoftmod);
             tabControl.TabPages.Add(tabDownloader);
             tabControl.TabPages.Add(tabMyDownloads);
-            tabControl.TabPages.Add(tabAbout);
 
             // Layout
             this.Controls.Add(tabControl);
+            this.Controls.Add(pnlDownloadNotification);
             this.Controls.Add(statusStrip);
             this.Controls.Add(menuStrip);
             this.MainMenuStrip = menuStrip;
+
+            EnableFileDrop(this);
         }
 
         private void SetupEventHandlers()
         {
             openIsoMenuItem.Click += OpenIsoMenuItem_Click;
             closeIsoMenuItem.Click += CloseIsoMenuItem_Click;
+            tabControl.SelectedIndexChanged += (s, e) => UpdateImageMenus();
             exitMenuItem.Click += (s, e) => this.Close();
             
             openDvdMenuItem.DropDownOpening += OpenDvdMenuItem_DropDownOpening;
@@ -652,13 +651,13 @@ namespace XboxImageExtractor.UI
             
             foreach (var drive in drives)
             {
-                var item = new ToolStripMenuItem($"Zgraj z napędu {drive.Name}");
+                var item = new ToolStripMenuItem($"Read from drive {drive.Name}");
                 item.Click += async (ss, ee) => await LoadRawDriveAsync(@"\\.\" + drive.Name.TrimEnd('\\'));
                 openDvdMenuItem.DropDownItems.Add(item);
             }
             if (openDvdMenuItem.DropDownItems.Count == 0)
             {
-                var empty = new ToolStripMenuItem("Brak czytników CD/DVD");
+                var empty = new ToolStripMenuItem("No CD/DVD drives found");
                 empty.Enabled = false;
                 openDvdMenuItem.DropDownItems.Add(empty);
             }
@@ -669,32 +668,144 @@ namespace XboxImageExtractor.UI
             using (var ofd = new OpenFileDialog())
             {
                 ofd.Filter = "Xbox ISO Images (*.iso)|*.iso|All Files (*.*)|*.*";
+                ofd.InitialDirectory = ExistingDir(_settings.LastOpenFolder);
                 if (ofd.ShowDialog() == DialogResult.OK)
                 {
-                    await LoadIsoAsync(ofd.FileName);
+                    RememberOpenFolder(ofd.FileName);
+                    await OpenIsoFileAsync(ofd.FileName);
                 }
             }
         }
 
-        private async Task LoadRawDriveAsync(string drivePath)
+        // Opens an ISO in the right tab: Classic Xbox if it has the XISO marker, Xbox 360 otherwise
+        // (the same test My Downloads uses). Used by File > Open and by drag and drop.
+        private async Task OpenIsoFileAsync(string path)
+        {
+            if (_openingImage || _busyCount > 0 || _closeWaiting || _closeConfirmed) return;
+            _openingImage = true;
+            try
+            {
+                bool classic = await Task.Run(() => IsClassicIso(path));
+                if (classic)
+                {
+                    tabControl.SelectedTab = tabClassic;
+                    await LoadClassicIsoAsync(path);
+                }
+                else
+                {
+                    tabControl.SelectedTab = tab360;
+                    await LoadIsoAsync(path);
+                }
+            }
+            finally { _openingImage = false; }
+        }
+
+        private static bool IsClassicIso(string path)
         {
             try
             {
-                if (!IsAdministrator())
+                using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+                var buf = new byte[20];
+                fs.Seek(0x10000, SeekOrigin.Begin);
+                int read = fs.Read(buf, 0, buf.Length);
+                return read == buf.Length && System.Text.Encoding.ASCII.GetString(buf) == "MICROSOFT*XBOX*MEDIA";
+            }
+            catch (Exception) { return false; }
+        }
+
+        // ---- Drag and drop: drop an .iso anywhere on the window ----
+        private void EnableFileDrop(Control c)
+        {
+            if (c is TextBoxBase || c is ComboBox) return; // they keep their own text drops
+            c.AllowDrop = true;
+            c.DragEnter += OnFileDragEnter;
+            c.DragDrop += OnFileDrop;
+            foreach (Control child in c.Controls) EnableFileDrop(child);
+        }
+
+        private string? DroppedIso(DragEventArgs e)
+        {
+            if (_openingImage || _busyCount > 0 || _closeWaiting || _closeConfirmed) return null; // window is locked or busy opening
+            if (e.Data?.GetData(DataFormats.FileDrop) is not string[] files) return null;
+            return files.FirstOrDefault(f => f.EndsWith(".iso", StringComparison.OrdinalIgnoreCase));
+        }
+
+        private void OnFileDragEnter(object? sender, DragEventArgs e)
+        {
+            e.Effect = DroppedIso(e) != null ? DragDropEffects.Copy : DragDropEffects.None;
+        }
+
+        private void OnFileDrop(object? sender, DragEventArgs e)
+        {
+            string? path = DroppedIso(e);
+            if (path == null) return;
+            RememberOpenFolder(path);
+            // Load after the drop has returned, so the file manager isn't kept waiting
+            BeginInvoke(new Action(async () => await OpenIsoFileAsync(path)));
+        }
+
+        // ---- Settings: last folders and window placement ----
+        private static string? ExistingDir(string? path)
+            => !string.IsNullOrEmpty(path) && Directory.Exists(path) ? path : null;
+
+        private void RememberOpenFolder(string filePath)
+        {
+            string? dir = Path.GetDirectoryName(filePath);
+            if (!string.IsNullOrEmpty(dir)) _settings.LastOpenFolder = dir;
+        }
+
+        private void ApplyWindowSettings()
+        {
+            if (_settings.Width >= MinimumSize.Width && _settings.Height >= MinimumSize.Height)
+            {
+                var saved = new Rectangle(_settings.Left, _settings.Top, _settings.Width, _settings.Height);
+                // Only use the saved spot if enough of the window would be on a connected screen
+                bool visible = Screen.AllScreens.Any(sc =>
                 {
-                    MessageBox.Show("Dostęp do surowych sektorów napędu wymaga uprawnień Administratora. Proszę uruchomić program jako Administrator by czytać płyty Xbox 360 bezpośrednio z interfejsu omijając blokady systemowe.", "Warning", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    var inter = Rectangle.Intersect(sc.WorkingArea, saved);
+                    return inter.Width >= 100 && inter.Height >= 50;
+                });
+                if (visible)
+                {
+                    StartPosition = FormStartPosition.Manual;
+                    Bounds = saved;
                 }
-                
-                await LoadIsoAsync(drivePath);
             }
-            catch (UnauthorizedAccessException)
+            if (_settings.Maximized) WindowState = FormWindowState.Maximized;
+        }
+
+        // F5 refreshes the list on the current tab, where there is one
+        protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+        {
+            if (keyData == Keys.F5)
             {
-                MessageBox.Show("Brak uprawnień. Odpal program jako Administrator.", "Odmowa Dostępu", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                RefreshCurrentList();
+                return true;
             }
-            catch(Exception e)
+            return base.ProcessCmdKey(ref msg, keyData);
+        }
+
+        private void RefreshCurrentList()
+        {
+            if (!menuStrip.Enabled || _busyCount > 0 || _closeWaiting || _closeConfirmed) return;
+            var tab = tabControl.SelectedTab;
+            if (tab == null) return;
+            if (tab == btnRefreshDownloads.Parent)
+                btnRefreshDownloads.PerformClick();
+            else if (tab == btnLoadGameList.Parent)
+                btnLoadGameList.PerformClick(); // does nothing while a fetch is already running
+            else if (tab == cbUsbDrives.Parent)
+                RefreshUsbDrives((cbUsbDrives.SelectedItem as UsbDriveItem)?.Name);
+        }
+
+        private async Task LoadRawDriveAsync(string drivePath)
+        {
+            if (!IsAdministrator())
             {
-                MessageBox.Show($"Błąd z napędem: {e.Message}", "Błąd", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                MessageBox.Show("Reading a disc drive directly needs Administrator rights. If this fails, restart the app as Administrator and try again.", "Warning", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
+
+            await LoadIsoAsync(drivePath); // shows its own error
         }
 
         private bool IsAdministrator()
@@ -706,7 +817,8 @@ namespace XboxImageExtractor.UI
             }
         }
 
-        private async Task LoadIsoAsync(string filePath)
+        // Returns true only if the ISO was parsed and shown; on failure the error is already on screen
+        private async Task<bool> LoadIsoAsync(string filePath)
         {
             try
             {
@@ -724,26 +836,27 @@ namespace XboxImageExtractor.UI
                 statusSizeLabel.Text = $"Total Size: {FormatBytes(_currentArchive.TotalImageSize)}";
                 
                 
-                openIsoMenuItem.Enabled = false;
-                openDvdMenuItem.Enabled = false;
-                closeIsoMenuItem.Enabled = true;
+                UpdateImageMenus();
                 
                 string displayName = filePath.StartsWith(@"\\.\") ? filePath.Substring(4) + " (Optical Drive)" : Path.GetFileName(filePath);
                 this.Text = $"Xbox Image Extractor by Dromex - {displayName}";
                 currentFileNameLabel.Text = "Idle";
+                return true;
             }
             catch (Exception ex)
             {
-                MessageBox.Show($"Loading failed: {ex.Message}", "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                bool isDrive = filePath.StartsWith(@"\\.\");
+                ShowError(isDrive ? "Couldn't read the disc." : "Couldn't open the ISO.", ex, "Open ISO");
                 CloseCurrentIso();
+                return false;
             }
             finally
             {
-                this.UseWaitCursor = false;
+                this.UseWaitCursor = _busyCount > 0;
             }
         }
 
-        public async Task LoadClassicIsoAsync(string filePath)
+        public async Task<bool> LoadClassicIsoAsync(string filePath)
         {
             try
             {
@@ -766,11 +879,20 @@ namespace XboxImageExtractor.UI
                 btnLoadClassicIso.Visible = false;
                 splitContainerClassic.Visible = true;
                 currentFileNameLabel.Text = "Idle";
+                UpdateImageMenus();
+                return true;
+            }
+            catch (Exception ex)
+            {
+                _currentClassicArchive?.Dispose();
+                _currentClassicArchive = null;
+                currentFileNameLabel.Text = "Idle";
+                ShowError("Couldn't open the Classic Xbox ISO.", ex, "Open ISO");
+                return false;
             }
             finally
             {
-                this.UseWaitCursor = false;
-                EnableUI(true);
+                this.UseWaitCursor = _busyCount > 0;
             }
         }
 
@@ -779,26 +901,22 @@ namespace XboxImageExtractor.UI
             using (var ofd = new OpenFileDialog())
             {
                 ofd.Filter = "Original Xbox ISO Images (*.iso)|*.iso|All Files (*.*)|*.*";
+                ofd.InitialDirectory = ExistingDir(_settings.LastOpenFolder);
                 if (ofd.ShowDialog() == DialogResult.OK)
                 {
-                    try
-                    {
-                        await LoadClassicIsoAsync(ofd.FileName);
-                    }
-                    catch (Exception ex)
-                    {
-                        MessageBox.Show($"Błąd odczytu XISO: {ex.Message}", "Błąd", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                    }
+                    RememberOpenFolder(ofd.FileName);
+                    await LoadClassicIsoAsync(ofd.FileName); // shows its own error
                 }
             }
         }
 
         private async void BtnGodTest_Click(object sender, EventArgs e)
         {
-            using (var ofd = new OpenFileDialog { Filter = "Xbox 360 ISO (*.iso)|*.iso|All Files (*.*)|*.*" })
+            using (var ofd = new OpenFileDialog { Filter = "Xbox 360 ISO (*.iso)|*.iso|All Files (*.*)|*.*", InitialDirectory = ExistingDir(_settings.LastOpenFolder) })
             {
                 if (ofd.ShowDialog() == DialogResult.OK)
                 {
+                    RememberOpenFolder(ofd.FileName);
                     try
                     {
                         var lbl = (Label)tabControl.TabPages[2].Controls["lblGodStatus"];
@@ -831,7 +949,7 @@ namespace XboxImageExtractor.UI
                     }
                     catch (Exception ex)
                     {
-                        MessageBox.Show($"XEX module parsing error: {ex.Message}", "XEX Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                        ShowError("Couldn't read the XEX file from this ISO.", ex, "XEX Error");
                     }
                     finally
                     {
@@ -930,7 +1048,7 @@ namespace XboxImageExtractor.UI
                 return;
             }
 
-            BeginBusy(false);
+            BeginBusy(true); // the whole install (format, download, copy) must not be cut off
             try
             {
                 // Decide from the drive itself: exFAT or FAT16 must be reformatted too
@@ -963,9 +1081,7 @@ namespace XboxImageExtractor.UI
                         var formatProgress = new Progress<ExtractionProgress>(p => currentFileNameLabel.Text = p.CurrentFileName);
                         btnInstallSoftmod.Enabled = false;
                         bool result;
-                        BeginBusy(true);
-                        try { result = await SoftmodInstaller.FormatDriveToFat32Async(driveLetter, formatProgress); }
-                        finally { EndBusy(true); }
+                        result = await SoftmodInstaller.FormatDriveToFat32Async(driveLetter, formatProgress);
                         if (!result)
                         {
                             MessageBox.Show("Formatting failed or was interrupted by the system.", "FAT32 Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
@@ -996,7 +1112,7 @@ namespace XboxImageExtractor.UI
                 }
                 catch (Exception ex)
                 {
-                    MessageBox.Show($"An error occurred while downloading or extracting mod files: {ex.Message}", "Network Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    ShowError("Couldn't download or copy the softmod files.", ex); // title follows the error type: only a real network failure says Network Error
                 }
                 finally
                 {
@@ -1008,7 +1124,7 @@ namespace XboxImageExtractor.UI
             finally
             {
                 btnInstallSoftmod.Enabled = true;
-                EndBusy(false);
+                EndBusy(true);
             }
         }
 
@@ -1043,7 +1159,7 @@ namespace XboxImageExtractor.UI
             }
             catch (Exception ex)
             {
-                MessageBox.Show($"Failed to fetch game list: {ex.Message}", "Scraper Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                ShowError("Couldn't fetch the game list.", ex);
             }
             finally
             {
@@ -1083,15 +1199,16 @@ namespace XboxImageExtractor.UI
         private async void BtnDownloadGame_Click(object sender, EventArgs e)
         {
             if (_isDownloading) return;
+            if (_busyCount > 0 || _closeWaiting || _closeConfirmed) return; // window is locked for another job
             if (lvGames.SelectedItems.Count == 0) return;
             _isDownloading = true;
+            _hidePanelTimer.Stop(); // a new download keeps its panel open
             
             var game = (VimmGame)lvGames.SelectedItems[0].Tag;
 
             string downloadPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
             
             pnlDownloadNotification.Visible = true;
-            pnlDownloadNotification.BringToFront();
             lblDownloadStatus.Text = $"Starting: {game.Title}";
             pbDownload.Value = 0;
             btnDownloadGame.Enabled = false;
@@ -1111,10 +1228,9 @@ namespace XboxImageExtractor.UI
                 }
                 if (p.IsComplete)
                 {
-                    lblDownloadStatus.Text = $"Done! Saved to Downloads.";
+                    lblDownloadStatus.Text = $"Done! {game.Title} was saved to your Downloads folder.";
                     lblDownloadStatus.ForeColor = Color.Green;
                     pbDownload.Value = 100;
-                    MessageBox.Show($"Successfully downloaded {game.Title} to your Downloads folder!", "Download Complete", MessageBoxButtons.OK, MessageBoxIcon.Information);
                     return;
                 }
                 lblDownloadStatus.ForeColor = Color.Black;
@@ -1133,19 +1249,46 @@ namespace XboxImageExtractor.UI
             finally
             {
                 _isDownloading = false;
-                btnDownloadGame.Enabled = lvGames.SelectedItems.Count > 0;
-                // Auto-hide notification after 15 seconds
-                _ = Task.Delay(15000).ContinueWith(_ => 
+                if (!IsDisposed)
                 {
-                    if (!this.IsDisposed)
-                        this.Invoke((Action)(() => { pnlDownloadNotification.Visible = false; lblDownloadStatus.ForeColor = Color.Black; }));
-                });
+                    btnDownloadGame.Enabled = lvGames.SelectedItems.Count > 0;
+                    btnPauseDownload.Enabled = false;
+                    btnCancelDownload.Enabled = false;
+                    GameDownloader.IsPaused = false;
+                    btnPauseDownload.Text = "Pause";
+                    _hidePanelTimer.Start(); // auto-hide after 15 seconds; a new download stops it
+                }
             }
         }
 
+        // Close Image closes the image on the visible ISO tab
         private void CloseIsoMenuItem_Click(object sender, EventArgs e)
         {
-            CloseCurrentIso();
+            if (tabControl.SelectedTab == tabClassic) CloseCurrentClassicIso();
+            else if (tabControl.SelectedTab == tab360) CloseCurrentIso();
+        }
+
+        private void UpdateImageMenus()
+        {
+            // Opening an image replaces the current one, so Open stays enabled
+            closeIsoMenuItem.Enabled = (tabControl.SelectedTab == tab360 && _currentArchive != null)
+                || (tabControl.SelectedTab == tabClassic && _currentClassicArchive != null);
+        }
+
+        private void CloseCurrentClassicIso()
+        {
+            _currentClassicArchive?.Dispose();
+            _currentClassicArchive = null;
+            treeViewClassic.Nodes.Clear();
+            listViewClassic.Items.Clear();
+            splitContainerClassic.Visible = false;
+            btnLoadClassicIso.Visible = true;
+            if (_currentArchive == null)
+            {
+                statusFilesLabel.Text = "Directories: 0  Files: 0";
+                statusSizeLabel.Text = "Total Size: 0 Bytes";
+            }
+            UpdateImageMenus();
         }
 
         private void CloseCurrentIso()
@@ -1159,9 +1302,7 @@ namespace XboxImageExtractor.UI
             treeView.Nodes.Clear();
             listView.Items.Clear();
             
-            openIsoMenuItem.Enabled = true;
-            openDvdMenuItem.Enabled = true;
-            closeIsoMenuItem.Enabled = false;
+            UpdateImageMenus();
             
             statusFilesLabel.Text = "Directories: 0  Files: 0";
             statusSizeLabel.Text = "Total Size: 0 Bytes";
@@ -1260,8 +1401,8 @@ namespace XboxImageExtractor.UI
 
         private async void BurnMenuItem_Click(object sender, EventArgs e)
         {
-            GdfxEntry targetEntry = GetSelectedEntry();
-            if (targetEntry == null) return;
+            var (targetEntry, archive) = GetSelection();
+            if (targetEntry == null || archive == null) return;
             
             if (!targetEntry.IsDirectory)
             {
@@ -1279,7 +1420,7 @@ namespace XboxImageExtractor.UI
             {
                 Directory.CreateDirectory(tempPath);
                 
-                string srcPath = tabControl.SelectedTab.Text.Contains("Classic") ? _currentClassicArchive?.ImagePath : _currentArchive?.ImagePath;
+                string srcPath = archive.ImagePath;
                 int skipped = 0;
                 await ExecuteActionWithProgressAsync(
                     targetEntry, tempPath, "Buffering files before burning...", async (extractor, entry, dest, prog) => {
@@ -1303,7 +1444,7 @@ namespace XboxImageExtractor.UI
             }
             catch (Exception ex)
             {
-                MessageBox.Show($"Burning operation failed: {ex.Message}", "Error IMAPI2 / Extractor", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                ShowError("Couldn't burn the disc.", ex, "Burn Error");
             }
             finally
             {
@@ -1316,26 +1457,29 @@ namespace XboxImageExtractor.UI
 
         private async void ExtractMenuItem_Click(object sender, EventArgs e)
         {
-            GdfxEntry targetEntry = GetSelectedEntry();
-            if (targetEntry == null) return;
+            var (targetEntry, archive) = GetSelection();
+            if (targetEntry == null || archive == null) return;
 
             using (var fbd = new FolderBrowserDialog())
             {
                 fbd.Description = "Select a folder on your disk for the Xbox files:";
+                fbd.InitialDirectory = ExistingDir(_settings.LastExtractFolder) ?? "";
                 
                 if (fbd.ShowDialog() == DialogResult.OK)
                 {
+                    _settings.LastExtractFolder = fbd.SelectedPath;
                     BeginBusy(false);
                     try
                     {
                         var timer = Stopwatch.StartNew();
-                        string srcPath = tabControl.SelectedTab.Text.Contains("Classic") ? _currentClassicArchive?.ImagePath : _currentArchive?.ImagePath;
+                        string srcPath = archive.ImagePath;
                         string destinationFolder = fbd.SelectedPath;
 
                         // Add wrapping folder if user simply selects a root drive letter (e.g. D:\)
                         if (Path.GetPathRoot(destinationFolder) == destinationFolder)
                         {
-                            string gameName = srcPath != null ? Path.GetFileNameWithoutExtension(srcPath) : "XboxGame";
+                            string gameName = Path.GetFileNameWithoutExtension(srcPath);
+                            if (string.IsNullOrEmpty(gameName)) gameName = "XboxGame";
                             destinationFolder = Path.Combine(destinationFolder, gameName);
                             Directory.CreateDirectory(destinationFolder); // Ensure the wrapping folder is created on the pendrive
                         }
@@ -1355,7 +1499,7 @@ namespace XboxImageExtractor.UI
                     }
                     catch (Exception ex)
                     {
-                        MessageBox.Show($"Decoder error: {ex.Message}", "Extraction Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                        ShowError("Couldn't extract the files.", ex, "Extract Error");
                     }
                     finally
                     {
@@ -1366,22 +1510,23 @@ namespace XboxImageExtractor.UI
             }
         }
 
-        private GdfxEntry GetSelectedEntry()
+        // The entry picked in the visible ISO tab and the archive it belongs to; (null, null) if nothing is picked.
+        // Each tab works on its own: the Classic tab needs no Xbox 360 ISO and the other way round.
+        private (GdfxEntry? Entry, GdfxArchive? Archive) GetSelection()
         {
-            if (_currentArchive == null) return null;
-            if (listView.Focused && listView.SelectedItems.Count > 0)
-                return (GdfxEntry)listView.SelectedItems[0].Tag;
-                
-            if (treeView.Focused && treeView.SelectedNode != null)
-                return (GdfxEntry)treeView.SelectedNode.Tag;
+            bool classic = tabControl.SelectedTab == tabClassic;
+            if (!classic && tabControl.SelectedTab != tab360) return (null, null);
 
-            if (listViewClassic.Focused && listViewClassic.SelectedItems.Count > 0)
-                return (GdfxEntry)listViewClassic.SelectedItems[0].Tag;
-                
-            if (treeViewClassic.Focused && treeViewClassic.SelectedNode != null)
-                return (GdfxEntry)treeViewClassic.SelectedNode.Tag;
+            var archive = classic ? _currentClassicArchive : _currentArchive;
+            if (archive == null) return (null, null);
+            var list = classic ? listViewClassic : listView;
+            var tree = classic ? treeViewClassic : treeView;
 
-            return null;
+            if (list.Focused && list.SelectedItems.Count > 0)
+                return ((GdfxEntry)list.SelectedItems[0].Tag, archive);
+            if (tree.Focused && tree.SelectedNode?.Tag != null)
+                return ((GdfxEntry)tree.SelectedNode.Tag, archive);
+            return (null, null);
         }
 
         private async Task ExecuteActionWithProgressAsync(GdfxEntry entry, string dest, string statusInit, Func<GdfxExtractor, GdfxEntry, string, IProgress<ExtractionProgress>, Task> action)
@@ -1427,13 +1572,27 @@ namespace XboxImageExtractor.UI
             EnableUI(true);
         }
 
+        protected override void OnFormClosed(FormClosedEventArgs e)
+        {
+            // Remember the window; use the restore size if it is maximised or minimised
+            var bounds = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
+            _settings.Left = bounds.Left;
+            _settings.Top = bounds.Top;
+            _settings.Width = bounds.Width;
+            _settings.Height = bounds.Height;
+            _settings.Maximized = WindowState == FormWindowState.Maximized;
+            _settings.Save();
+            _hidePanelTimer?.Dispose();
+            base.OnFormClosed(e);
+        }
+
         protected override void OnFormClosing(FormClosingEventArgs e)
         {
             if (_criticalCount > 0)
             {
                 e.Cancel = true;
                 _closeConfirmed = false;
-                MessageBox.Show("A burn or format is still running. Closing now could damage the disc or the drive. Please wait until it finishes.", "Operation In Progress", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show("A burn, format or USB softmod install is still running. Closing now could damage the disc or the drive. Please wait until it finishes.", "Operation In Progress", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
             else if (_closeWaiting)
             {
@@ -1481,13 +1640,45 @@ namespace XboxImageExtractor.UI
 
         private void EnableUI(bool enable)
         {
+            if (IsDisposed) return;
             if (enable && _busyCount > 0) return; // another long job is still running
             if (enable && (_closeWaiting || _closeConfirmed)) return; // the window is about to close
+            if (!enable && _isDownloading) pnlDownloadNotification.Visible = true; // keep Pause/Cancel reachable
             menuStrip.Enabled = enable;
             tabControl.Enabled = enable;
             treeView.Enabled = enable;
             listView.Enabled = enable;
             this.UseWaitCursor = !enable;
+        }
+
+        // Plain sentence on top, technical reason below in smaller text. The title says what kind of problem it is.
+        private void ShowError(string whatFailed, Exception ex, string? title = null)
+        {
+            if (IsDisposed) return;
+            title ??= ex switch
+            {
+                HttpRequestException => "Network Error",
+                UnauthorizedAccessException => "Access Denied",
+                IOException => "File Error",
+                _ => "Error"
+            };
+            try
+            {
+                var page = new TaskDialogPage
+                {
+                    Caption = title,
+                    Heading = whatFailed,
+                    Text = "Details: " + ex.Message,
+                    Icon = TaskDialogIcon.Error,
+                    Buttons = { TaskDialogButton.OK }
+                };
+                TaskDialog.ShowDialog(this, page);
+            }
+            catch (Exception)
+            {
+                // Task dialogs unavailable: fall back to a plain box
+                MessageBox.Show($"{whatFailed}\n\nDetails: {ex.Message}", title, MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
         }
 
         private string FormatBytes(long bytes)
