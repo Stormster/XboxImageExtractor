@@ -812,12 +812,19 @@ namespace XboxImageExtractor.UI
 
         private async Task LoadRawDriveAsync(string drivePath)
         {
-            if (!IsAdministrator())
+            // One image at a time, same as File > Open and drops
+            if (_openingImage || _busyCount > 0 || _closeWaiting || _closeConfirmed) return;
+            _openingImage = true;
+            try
             {
-                MessageBox.Show("Reading a disc drive directly needs Administrator rights. If this fails, restart the app as Administrator and try again.", "Warning", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            }
+                if (!IsAdministrator())
+                {
+                    MessageBox.Show("Reading a disc drive directly needs Administrator rights. If this fails, restart the app as Administrator and try again.", "Warning", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                }
 
-            await LoadIsoAsync(drivePath); // shows its own error
+                await LoadIsoAsync(drivePath); // shows its own error
+            }
+            finally { _openingImage = false; }
         }
 
         private bool IsAdministrator()
