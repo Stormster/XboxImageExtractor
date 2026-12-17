@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace XboxImageExtractor.Core
@@ -26,7 +27,8 @@ namespace XboxImageExtractor.Core
             string imagePath,
             GdfxEntry rootEntryToExtract, 
             string destinationFolder, 
-            IProgress<ExtractionProgress> progress)
+            IProgress<ExtractionProgress> progress,
+            CancellationToken ct = default)
         {
             var progressData = new ExtractionProgress();
             
@@ -34,7 +36,7 @@ namespace XboxImageExtractor.Core
             
             using (var isoStream = new FileStream(imagePath, FileMode.Open, FileAccess.Read, FileShare.Read))
             {
-                await ExtractInternalAsync(isoStream, rootEntryToExtract, destinationFolder, progressData, progress, isTopLevel: true);
+                await ExtractInternalAsync(isoStream, rootEntryToExtract, destinationFolder, progressData, progress, ct, isTopLevel: true);
             }
 
             progress?.Report(progressData);
@@ -72,6 +74,7 @@ namespace XboxImageExtractor.Core
             string destPath, 
             ExtractionProgress data,
             IProgress<ExtractionProgress> progress,
+            CancellationToken ct,
             bool isTopLevel = false)
         {
             if (isTopLevel && (entry.Name == "/" || entry.Name == ""))
@@ -79,10 +82,12 @@ namespace XboxImageExtractor.Core
                  // Głębsza struktura root
                  foreach(var child in entry.Children)
                  {
-                     await ExtractInternalAsync(isoStream, child, destPath, data, progress);
+                     await ExtractInternalAsync(isoStream, child, destPath, data, progress, ct);
                  }
                  return;
             }
+
+            ct.ThrowIfCancellationRequested();
 
             if (entry.Name == "." || entry.Name == "..")
             {
@@ -103,7 +108,7 @@ namespace XboxImageExtractor.Core
                 Directory.CreateDirectory(currentDestPath);
                 foreach(var child in entry.Children)
                 {
-                    await ExtractInternalAsync(isoStream, child, currentDestPath, data, progress);
+                    await ExtractInternalAsync(isoStream, child, currentDestPath, data, progress, ct);
                 }
             }
             else
@@ -116,6 +121,9 @@ namespace XboxImageExtractor.Core
                 long startOffset = entry.AbsoluteOffset;
                 isoStream.Position = startOffset;
                 
+                bool completed = false;
+                try
+                {
                 using (var destStream = new FileStream(currentDestPath, FileMode.Create, FileAccess.Write, FileShare.None, BufferSize, useAsync: true))
                 {
                     byte[] buffer = new byte[BufferSize];
@@ -125,11 +133,12 @@ namespace XboxImageExtractor.Core
 
                     while (bytesRemaining > 0)
                     {
+                        ct.ThrowIfCancellationRequested();
                         int bytesToRead = (int)Math.Min(buffer.Length, bytesRemaining);
-                        int bytesRead = await isoStream.ReadAsync(buffer, 0, bytesToRead);
+                        int bytesRead = await isoStream.ReadAsync(buffer, 0, bytesToRead, ct);
                         if (bytesRead == 0) break; // Zakończenie strumienia
                         
-                        await destStream.WriteAsync(buffer, 0, bytesRead);
+                        await destStream.WriteAsync(buffer, 0, bytesRead, ct);
                         
                         bytesRemaining -= bytesRead;
                         data.CurrentFileExtractedBytes += bytesRead;
@@ -145,6 +154,16 @@ namespace XboxImageExtractor.Core
                     
                     // Finalny report dla ukończonego pliku
                     progress?.Report(data);
+                }
+                completed = true;
+                }
+                finally
+                {
+                    // On cancel or error, remove only the partial file being written
+                    if (!completed)
+                    {
+                        try { File.Delete(currentDestPath); } catch { }
+                    }
                 }
                 
                 data.ExtractedFiles++;
