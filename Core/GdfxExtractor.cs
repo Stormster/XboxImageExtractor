@@ -13,6 +13,7 @@ namespace XboxImageExtractor.Core
         public long CurrentFileExtractedBytes { get; set; }
         public long OverallTotalBytes { get; set; }
         public long OverallExtractedBytes { get; set; }
+        public int SkippedFiles { get; set; } // Files not written because their name was unsafe
     }
 
     public class GdfxExtractor
@@ -32,8 +33,19 @@ namespace XboxImageExtractor.Core
             
             using (var isoStream = new FileStream(imagePath, FileMode.Open, FileAccess.Read, FileShare.Read))
             {
-                await ExtractInternalAsync(isoStream, rootEntryToExtract, destinationFolder, progressData, progress);
+                await ExtractInternalAsync(isoStream, rootEntryToExtract, destinationFolder, progressData, progress, isTopLevel: true);
             }
+
+            progress?.Report(progressData);
+        }
+
+        private static int CountFiles(GdfxEntry entry)
+        {
+            if (!entry.IsDirectory) return 1;
+            int count = 0;
+            foreach (var child in entry.Children)
+                count += CountFiles(child);
+            return count;
         }
 
         private void CalculateTotals(GdfxEntry entry, ExtractionProgress data)
@@ -56,10 +68,11 @@ namespace XboxImageExtractor.Core
             FileStream isoStream, 
             GdfxEntry entry, 
             string destPath, 
-            ExtractionProgress data, 
-            IProgress<ExtractionProgress> progress)
+            ExtractionProgress data,
+            IProgress<ExtractionProgress> progress,
+            bool isTopLevel = false)
         {
-            if (entry.Name == "/" || entry.Name == "")
+            if (isTopLevel && (entry.Name == "/" || entry.Name == ""))
             {
                  // Głębsza struktura root
                  foreach(var child in entry.Children)
@@ -68,9 +81,21 @@ namespace XboxImageExtractor.Core
                  }
                  return;
             }
-            
-            string currentDestPath = Path.Combine(destPath, entry.Name);
-            
+
+            if (entry.Name == "." || entry.Name == "..")
+            {
+                if (!entry.IsDirectory) data.SkippedFiles++;
+                return;
+            }
+
+            // Names come from the ISO: skip any that is not a plain name inside destPath
+            if (!SafePath.TryCombine(destPath, entry.Name, out string currentDestPath))
+            {
+                data.SkippedFiles += CountFiles(entry);
+                progress?.Report(data);
+                return;
+            }
+
             if (entry.IsDirectory)
             {
                 Directory.CreateDirectory(currentDestPath);
