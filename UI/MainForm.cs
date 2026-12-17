@@ -54,6 +54,11 @@ namespace XboxImageExtractor.UI
         private ProgressBar pbDownload;
         private List<VimmGame> _allGames = new List<VimmGame>();
         private CancellationTokenSource _downloadCts;
+        private Task _downloadTask;               // running game download, awaited before closing
+        private CancellationTokenSource _unpackCts;
+        private Task _unpackTask;                 // running Extract & Load, awaited before closing
+        private bool _closeConfirmed;             // user already said "cancel and close"
+        private bool _closeWaiting;               // waiting for jobs to stop before closing
         private bool _isDownloading = false;
         private int _busyCount;     // long jobs in progress (extract, burn, format, softmod)
         private int _criticalCount; // of those, jobs that must never be cut off (burn, format)
@@ -551,14 +556,17 @@ namespace XboxImageExtractor.UI
                     // The callback runs on a worker thread; only remember the result here
                     string readyIso = null;
                     bool readyClassic = false;
-                    await XboxImageExtractor.Core.MyDownloadsManager.ExtractAndLoadArchiveAsync(g.FullPath, progress, (isoPath, isClassic) =>
+                    _unpackCts = new CancellationTokenSource();
+                    var unpackToken = _unpackCts.Token;
+                    _unpackTask = XboxImageExtractor.Core.MyDownloadsManager.ExtractAndLoadArchiveAsync(g.FullPath, progress, (isoPath, isClassic) =>
                     {
                         readyIso = isoPath;
                         readyClassic = isClassic;
-                    });
+                    }, unpackToken);
+                    await _unpackTask;
 
-                    // Back on the UI thread: load the ISO and wait for it to finish
-                    if (readyIso != null)
+                    // Back on the UI thread: load the ISO and wait for it to finish (not if the window is closing)
+                    if (readyIso != null && !unpackToken.IsCancellationRequested)
                     {
                         if (readyClassic)
                         {
@@ -574,6 +582,10 @@ namespace XboxImageExtractor.UI
                             "ISO extracted and loaded!\n\nNow select the root directory (e.g. your USB drive letter) in Extract to copy all game files to your pendrive.",
                             "Ready for Export", MessageBoxButtons.OK, MessageBoxIcon.Information);
                     }
+                }
+                catch (OperationCanceledException)
+                {
+                    // Cancelled because the window is closing: no dialog
                 }
                 catch (Exception ex)
                 {
@@ -1086,7 +1098,8 @@ namespace XboxImageExtractor.UI
 
             try
             {
-                await GameDownloader.DownloadGameAsync(game, downloadPath, progress, _downloadCts.Token);
+                _downloadTask = GameDownloader.DownloadGameAsync(game, downloadPath, progress, _downloadCts.Token);
+                await _downloadTask;
             }
             finally
             {
@@ -1390,22 +1403,57 @@ namespace XboxImageExtractor.UI
             if (_criticalCount > 0)
             {
                 e.Cancel = true;
+                _closeConfirmed = false;
                 MessageBox.Show("A burn or format is still running. Closing now could damage the disc or the drive. Please wait until it finishes.", "Operation In Progress", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
-            else if (_busyCount > 0 || _isDownloading)
+            else if (_closeWaiting)
+            {
+                // Already stopping the jobs; the window closes when they end
+                e.Cancel = true;
+            }
+            else if (!_closeConfirmed && (_busyCount > 0 || _isDownloading))
             {
                 var answer = MessageBox.Show("An extraction or download is still running. Cancel it and close?", "Operation In Progress", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
                 if (answer != DialogResult.Yes)
+                {
                     e.Cancel = true;
+                }
                 else
+                {
                     _downloadCts?.Cancel();
+                    _unpackCts?.Cancel();
+
+                    // Wait for the download / Extract & Load to delete their partial files, then close.
+                    // A plain ISO extract has no cancellation yet (coming in a later batch), so it is not
+                    // waited for: the window closes and the file being written is left partly written.
+                    var running = new[] { _downloadTask, _unpackTask }.Where(t => t != null && !t.IsCompleted).ToArray();
+                    if (running.Length > 0)
+                    {
+                        e.Cancel = true;
+                        _ = CloseWhenStoppedAsync(running);
+                    }
+                }
             }
             base.OnFormClosing(e);
+        }
+
+        // Never blocks the UI thread: the jobs need it to finish
+        private async Task CloseWhenStoppedAsync(Task[] running)
+        {
+            _closeWaiting = true;
+            EnableUI(false); // so no burn or format can start while we wait
+            currentFileNameLabel.Text = "Cancelling, please wait...";
+            try { await Task.WhenAll(running); }
+            catch { } // errors don't matter now, the window is closing
+            _closeWaiting = false;
+            _closeConfirmed = true;
+            BeginInvoke(new Action(Close)); // after this closing event has fully returned
         }
 
         private void EnableUI(bool enable)
         {
             if (enable && _busyCount > 0) return; // another long job is still running
+            if (enable && (_closeWaiting || _closeConfirmed)) return; // the window is about to close
             menuStrip.Enabled = enable;
             tabControl.Enabled = enable;
             treeView.Enabled = enable;

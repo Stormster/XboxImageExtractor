@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using SharpCompress.Archives;
 using SharpCompress.Common;
@@ -67,7 +68,8 @@ namespace XboxImageExtractor.Core
         public static async Task ExtractAndLoadArchiveAsync(
             string archivePath,
             IProgress<int> progress,
-            Action<string, bool> onIsoReady)
+            Action<string, bool> onIsoReady,
+            CancellationToken ct = default)
         {
             await Task.Run(() =>
             {
@@ -105,6 +107,7 @@ namespace XboxImageExtractor.Core
 
                                 while ((read = entryStream.Read(buffer, 0, buffer.Length)) > 0)
                                 {
+                                    ct.ThrowIfCancellationRequested(); // the catch below deletes the .tmp
                                     fs.Write(buffer, 0, read);
                                     totalRead += read;
 
@@ -130,11 +133,12 @@ namespace XboxImageExtractor.Core
                     }
 
                     progress.Report(100);
+                    ct.ThrowIfCancellationRequested();
 
                     bool isClassic = DetermineIfClassic(destinationPath);
                     onIsoReady?.Invoke(destinationPath, isClassic);
                 }
-            });
+            }, ct);
         }
 
         private static bool DetermineIfClassic(string isoPath)
