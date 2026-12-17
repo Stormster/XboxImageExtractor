@@ -1834,7 +1834,8 @@ namespace XboxImageExtractor.UI
                 @"\s*(\((?!\s*(?:disc|disk|cd)\s*\d)[^)]*\)|\[[^\]]*\])", "", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
             const string allowed = " !#$%&'()-.@[]^_`{}~";
             var sb = new System.Text.StringBuilder();
-            foreach (char c in name)
+            // Accented letters keep their base letter (é -> e) instead of being dropped
+            foreach (char c in name.Normalize(System.Text.NormalizationForm.FormD))
                 if (char.IsAsciiLetterOrDigit(c) || allowed.Contains(c)) sb.Append(c);
             string result = sb.ToString().Trim();
             if (result.Length > 42)
