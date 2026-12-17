@@ -60,6 +60,7 @@ namespace XboxImageExtractor.UI
         private bool _closeConfirmed;             // user already said "cancel and close"
         private bool _closeWaiting;               // waiting for jobs to stop before closing
         private bool _isDownloading = false;
+        private System.Windows.Forms.Timer _hidePanelTimer; // hides the download panel 15 s after a download ends
         private int _busyCount;     // long jobs in progress (extract, burn, format, softmod)
         private int _criticalCount; // of those, jobs that must never be cut off (burn, format)
         private bool _gamesLoaded = false;
@@ -362,6 +363,14 @@ namespace XboxImageExtractor.UI
                 BorderStyle = BorderStyle.FixedSingle,
                 Visible = false,
                 Anchor = AnchorStyles.Top | AnchorStyles.Right
+            };
+            _hidePanelTimer = new System.Windows.Forms.Timer { Interval = 15000 };
+            _hidePanelTimer.Tick += (s, e) =>
+            {
+                _hidePanelTimer.Stop();
+                if (IsDisposed || _isDownloading) return;
+                pnlDownloadNotification.Visible = false;
+                lblDownloadStatus.ForeColor = Color.Black;
             };
             lblDownloadStatus = new Label
             {
@@ -1064,6 +1073,7 @@ namespace XboxImageExtractor.UI
             if (_isDownloading) return;
             if (lvGames.SelectedItems.Count == 0) return;
             _isDownloading = true;
+            _hidePanelTimer.Stop(); // a new download keeps its panel open
             
             var game = (VimmGame)lvGames.SelectedItems[0].Tag;
 
@@ -1090,10 +1100,9 @@ namespace XboxImageExtractor.UI
                 }
                 if (p.IsComplete)
                 {
-                    lblDownloadStatus.Text = $"Done! Saved to Downloads.";
+                    lblDownloadStatus.Text = $"Done! {game.Title} was saved to your Downloads folder.";
                     lblDownloadStatus.ForeColor = Color.Green;
                     pbDownload.Value = 100;
-                    MessageBox.Show($"Successfully downloaded {game.Title} to your Downloads folder!", "Download Complete", MessageBoxButtons.OK, MessageBoxIcon.Information);
                     return;
                 }
                 lblDownloadStatus.ForeColor = Color.Black;
@@ -1113,12 +1122,14 @@ namespace XboxImageExtractor.UI
             {
                 _isDownloading = false;
                 btnDownloadGame.Enabled = lvGames.SelectedItems.Count > 0;
-                // Auto-hide notification after 15 seconds
-                _ = Task.Delay(15000).ContinueWith(_ => 
+                if (!IsDisposed)
                 {
-                    if (!this.IsDisposed)
-                        this.Invoke((Action)(() => { pnlDownloadNotification.Visible = false; lblDownloadStatus.ForeColor = Color.Black; }));
-                });
+                    btnPauseDownload.Enabled = false;
+                    btnCancelDownload.Enabled = false;
+                    GameDownloader.IsPaused = false;
+                    btnPauseDownload.Text = "Pause";
+                    _hidePanelTimer.Start(); // auto-hide after 15 seconds; a new download stops it
+                }
             }
         }
 
@@ -1404,6 +1415,12 @@ namespace XboxImageExtractor.UI
             if (_busyCount > 0) _busyCount--;
             if (critical && _criticalCount > 0) _criticalCount--;
             EnableUI(true);
+        }
+
+        protected override void OnFormClosed(FormClosedEventArgs e)
+        {
+            _hidePanelTimer?.Dispose();
+            base.OnFormClosed(e);
         }
 
         protected override void OnFormClosing(FormClosingEventArgs e)
