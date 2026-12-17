@@ -46,7 +46,8 @@ namespace XboxImageExtractor.Core
                         }
                         catch { }
 
-                        string name = ((string)recorder.VendorId + " " + (string)recorder.ProductId).Trim();
+                        string name = ((string)recorder.VendorId).Trim() + " " + ((string)recorder.ProductId).Trim();
+                        name = name.Trim();
                         string display = paths.Length > 0 && name.Length > 0 ? paths + " \u2014 " + name
                                        : paths.Length > 0 ? paths
                                        : name.Length > 0 ? name : id;
@@ -167,18 +168,27 @@ namespace XboxImageExtractor.Core
         // Throws InvalidOperationException if the disc is missing, not writable or too small
         private static void CheckMedia(dynamic format2Data, string sourceFolder)
         {
-            if (!(bool)format2Data.RecorderSupported(format2Data.Recorder))
+            if (!(bool)format2Data.IsRecorderSupported(format2Data.Recorder))
                 throw new InvalidOperationException("This disc drive is not supported for burning data discs.");
 
             int state;
+            bool mediaSupported;
             try
             {
                 state = (int)format2Data.CurrentMediaStatus;
+                mediaSupported = (bool)format2Data.IsCurrentMediaSupported(format2Data.Recorder);
             }
             catch (COMException)
             {
-                throw new InvalidOperationException("No disc found in the drive. Insert a blank DVD and try again.");
+                state = 0;
+                mediaSupported = false;
             }
+
+            // An empty drive reports status 0 (or throws)
+            if (state == 0 && !mediaSupported)
+                throw new InvalidOperationException("No disc found in the drive. Insert a blank DVD and try again.");
+            if (!mediaSupported)
+                throw new InvalidOperationException("The disc in the drive is not supported for burning. Insert a blank DVD.");
 
             if ((state & StateUnsupportedMask) != 0)
                 throw new InvalidOperationException("The disc in the drive cannot be written (unsupported, damaged or closed). Insert a blank DVD.");
