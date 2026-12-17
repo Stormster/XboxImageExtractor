@@ -14,6 +14,7 @@ namespace XboxImageExtractor.UI
         public bool Maximized { get; set; }
         public string? LastOpenFolder { get; set; }
         public string? LastExtractFolder { get; set; }
+        public Core.VimmFilterOptions VimmOptions { get; set; } = new Core.VimmFilterOptions(); // Get Games: which games Vimm's full list includes
 
         private static string FilePath => Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),

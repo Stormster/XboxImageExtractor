@@ -32,6 +32,7 @@ namespace XboxImageExtractor.UI
         private TextBox txtSearchGames;
         private ComboBox cbSystemFilter;
         private Button btnLoadGameList;
+        private Button btnVimmOptions;
         private Button btnOpenOnVimm;
         private Label lblGamesInfo;                // empty state, progress and messages
         private Button btnGamesRetry;
@@ -119,6 +120,9 @@ namespace XboxImageExtractor.UI
             btnLoadGameList = new Button { Text = "Browse full list", Margin = new Padding(15, 3, 3, 3), Width = 130, Height = 28 };
             btnLoadGameList.Click += BtnLoadGameList_Click;
 
+            btnVimmOptions = new Button { Text = "Vimm options...", AutoSize = true, Height = 28 };
+            btnVimmOptions.Click += (s, e) => ShowVimmOptionsDialog();
+            _tips.SetToolTip(btnVimmOptions, "Which games Vimm's full list includes: versions, translations, prototypes and so on.");
             btnOpenOnVimm = new Button { Text = "Open on Vimm's Lair", Width = 150, Height = 28, Enabled = false };
             _tips.SetToolTip(btnLoadGameList, "Loads Vimm's whole list for the chosen system, one page at a time, so searching needs no further requests.");
             _tips.SetToolTip(btnOpenOnVimm, "Opens the game's page on Vimm's Lair in your web browser. You download it there.");
@@ -155,7 +159,7 @@ namespace XboxImageExtractor.UI
             lblSearch.Margin = new Padding(3, 8, 3, 3);
             lblFilter.Margin = new Padding(15, 8, 3, 3);
             pnlGamesTop.Controls.Add(Group(lblSearch, txtSearchGames));
-            pnlGamesTop.Controls.Add(Group(btnLoadGameList, btnOpenOnVimm));
+            pnlGamesTop.Controls.Add(Group(btnLoadGameList, btnVimmOptions, btnOpenOnVimm));
             pnlGamesTop.Controls.Add(Group(lblFilter, cbSystemFilter));
             pnlGamesTop.Controls.Add(Group(lblRegion, cbRegionFilter, chkIncludeWorld));
             lblListSaved = new Label { AutoSize = true, MaximumSize = new Size(640, 0), Margin = new Padding(15, 8, 3, 3), ForeColor = SystemColors.GrayText };
@@ -193,6 +197,76 @@ namespace XboxImageExtractor.UI
             UpdateListStatus();
             FilterGameList();
             return tab;
+        }
+
+        // "Vimm options..." dialog: which games Vimm's full list includes (the same choices as Vimm's own Filters dialog)
+        private void ShowVimmOptionsDialog()
+        {
+            var o = _settings.VimmOptions;
+            using var dlg = new Form
+            {
+                Text = "Vimm options",
+                FormBorderStyle = FormBorderStyle.FixedDialog,
+                StartPosition = FormStartPosition.CenterParent,
+                MaximizeBox = false,
+                MinimizeBox = false,
+                ShowInTaskbar = false,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                Padding = new Padding(12)
+            };
+            var panel = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Dock = DockStyle.Fill };
+
+            var grpVersions = new GroupBox { Text = "Versions", AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(8, 4, 8, 6) };
+            var versionsFlow = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Dock = DockStyle.Fill };
+            var rbNew = new RadioButton { Text = "Newest only", AutoSize = true, Checked = o.Versions != "old" && o.Versions != "all" };
+            var rbOld = new RadioButton { Text = "Oldest only", AutoSize = true, Checked = o.Versions == "old" };
+            var rbAll = new RadioButton { Text = "All versions", AutoSize = true, Checked = o.Versions == "all" };
+            versionsFlow.Controls.AddRange(new Control[] { rbNew, rbOld, rbAll });
+            grpVersions.Controls.Add(versionsFlow);
+
+            var grpExtras = new GroupBox { Text = "Extras", AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(8, 4, 8, 6) };
+            var extrasFlow = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Dock = DockStyle.Fill };
+            var chkTranslated = new CheckBox { Text = "Translated", AutoSize = true, Checked = o.Translated };
+            var chkPrototype = new CheckBox { Text = "Prototype", AutoSize = true, Checked = o.Prototype };
+            var chkDemo = new CheckBox { Text = "Demo", AutoSize = true, Checked = o.Demo };
+            var chkUnlicensed = new CheckBox { Text = "Unlicensed", AutoSize = true, Checked = o.Unlicensed };
+            var chkBonus = new CheckBox { Text = "Bonus disc", AutoSize = true, Checked = o.Bonus };
+            extrasFlow.Controls.AddRange(new Control[] { chkTranslated, chkPrototype, chkDemo, chkUnlicensed, chkBonus });
+            grpExtras.Controls.Add(extrasFlow);
+
+            var lblNote = new Label
+            {
+                Text = "Applied when the full list is loaded. Refresh the list after changing them.",
+                AutoSize = true,
+                MaximumSize = new Size(300, 0),
+                ForeColor = SystemColors.GrayText,
+                Margin = new Padding(3, 8, 3, 8)
+            };
+
+            var buttons = new FlowLayoutPanel { FlowDirection = FlowDirection.RightToLeft, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Width = 300 };
+            var btnCancel = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel, AutoSize = true };
+            var btnOk = new Button { Text = "OK", DialogResult = DialogResult.OK, AutoSize = true };
+            buttons.Controls.Add(btnCancel);
+            buttons.Controls.Add(btnOk);
+            dlg.AcceptButton = btnOk;
+            dlg.CancelButton = btnCancel;
+
+            panel.Controls.AddRange(new Control[] { grpVersions, grpExtras, lblNote, buttons });
+            dlg.Controls.Add(panel);
+            if (dlg.ShowDialog(this) != DialogResult.OK) return;
+
+            _settings.VimmOptions = new VimmFilterOptions
+            {
+                Versions = rbAll.Checked ? "all" : rbOld.Checked ? "old" : "new",
+                Translated = chkTranslated.Checked,
+                Prototype = chkPrototype.Checked,
+                Demo = chkDemo.Checked,
+                Unlicensed = chkUnlicensed.Checked,
+                Bonus = chkBonus.Checked
+            };
+            _settings.Save();
+            UpdateListStatus(); // a saved list built with other options now says so
         }
 
         // Opens a vimm.net page in the user's default browser
@@ -307,7 +381,8 @@ namespace XboxImageExtractor.UI
             {
                 var oldest = saved.Min(sl => _savedLists[sl].SavedUtc);
                 bool old = saved.Any(sl => _savedLists[sl].IsOld);
-                lblListSaved.Text = $"Game list saved {oldest.ToLocalTime():MMM d, yyyy}." + (old ? " It is more than 2 weeks old, so new games may be missing." : "");
+                lblListSaved.Text = $"Game list saved {oldest.ToLocalTime():MMM d, yyyy}." + (old ? " It is more than 2 weeks old, so new games may be missing." : "")
+                    + (saved.Any(sl => _savedLists[sl].Options != _settings.VimmOptions.Signature) ? " Saved with different options. Refresh list to apply." : "");
             }
             else if (saved.Count == 0)
                 lblListSaved.Text = "No saved game list yet. Browse the full list once and searching will not need Vimm's Lair.";
@@ -399,7 +474,7 @@ namespace XboxImageExtractor.UI
             FilterGameList();
             SetGamesInfo($"This loads about {total} pages from Vimm's Lair, {EstimateText(total)}.");
 
-            var options = new VimmFilterOptions();
+            var options = _settings.VimmOptions.Copy(); // fixed for this load; a change in the dialog applies to the next one
             var discsApplied = new Dictionary<string, bool>();
             int page = 0, failedPages = 0, slowDowns = 0, savedSystems = 0, failedInARow = 0;
             try
