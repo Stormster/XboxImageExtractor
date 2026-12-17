@@ -74,7 +74,7 @@ namespace XboxImageExtractor.Core
             await Task.Run(() =>
             {
                 using (var archiveStream = new FileStream(archivePath, FileMode.Open, FileAccess.Read, FileShare.Read))
-                using (var archive = ArchiveFactory.Open(archiveStream))
+                using (var archive = ArchiveFactory.OpenArchive(archiveStream))
                 {
                     var isoEntry = archive.Entries.FirstOrDefault(e =>
                         !e.IsDirectory && e.Key.EndsWith(".iso", StringComparison.OrdinalIgnoreCase));
