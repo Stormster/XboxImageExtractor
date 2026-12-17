@@ -70,12 +70,14 @@ namespace XboxImageExtractor.UI
                 _settings.RecentFiles.Clear();
                 RefreshRecentList();
             };
-            lblNoRecent = new Label { Text = "Games you open will show up here.", AutoSize = true, ForeColor = Theme.MutedText };
+            // Hidden until the first check of the Recent files is done, so it doesn't flash up
+            lblNoRecent = new Label { Text = "Games you open will show up here.", AutoSize = true, ForeColor = Theme.MutedText, Visible = false };
 
             homeScroll.Controls.Add(lblHomeTitle);
             homeScroll.Controls.AddRange(_homeCards);
             homeScroll.Controls.Add(homeDropZone);
             homeScroll.Controls.Add(lblRecentTitle);
+            lnkClearRecent.Visible = false;
             homeScroll.Controls.Add(lnkClearRecent);
             homeScroll.Controls.Add(lblNoRecent);
             homeScroll.Resize += (s, e) => LayoutHome();
@@ -146,20 +148,34 @@ namespace XboxImageExtractor.UI
         }
 
         // Shows the recent games that still exist. Missing ones are only hidden, so a game on an
-        // unplugged drive comes back when the drive does.
-        private void RefreshRecentList()
+        // unplugged drive comes back when the drive does. The checks run in the background: a slow
+        // network drive must not freeze the window. Only the newest refresh fills the list.
+        private int _recentRefresh;
+        private void RefreshRecentList() => _ = RefreshRecentListAsync();
+
+        private async Task RefreshRecentListAsync()
         {
             if (IsDisposed) return;
+            int refresh = ++_recentRefresh;
+            var candidates = _settings.RecentFiles.Where(p => !string.IsNullOrWhiteSpace(p)).ToList();
+            List<string> existing;
+            try
+            {
+                existing = await Task.Run(() => candidates.Where(File.Exists).Take(MaxRecentFiles).ToList());
+            }
+            catch (Exception) { return; } // nothing worth an error box
+            if (IsDisposed || refresh != _recentRefresh) return; // a newer refresh is on its way
 
             homeScroll.SuspendLayout();
             foreach (var old in _recentRows)
             {
+                _tips.SetToolTip(old, null);
                 homeScroll.Controls.Remove(old);
                 old.Dispose();
             }
             _recentRows.Clear();
 
-            foreach (string path in _settings.RecentFiles.Where(p => !string.IsNullOrWhiteSpace(p) && File.Exists(p)).Take(MaxRecentFiles))
+            foreach (string path in existing)
             {
                 var row = new ListRow(GameDisplayName(path), Path.GetDirectoryName(path) ?? "");
                 _tips.SetToolTip(row, path);
