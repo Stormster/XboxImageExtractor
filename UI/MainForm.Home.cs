@@ -164,30 +164,34 @@ namespace XboxImageExtractor.UI
                 existing = await Task.Run(() => candidates.Where(File.Exists).Take(MaxRecentFiles).ToList());
             }
             catch (Exception) { return; } // nothing worth an error box
-            if (IsDisposed || refresh != _recentRefresh) return; // a newer refresh is on its way
-
-            homeScroll.SuspendLayout();
-            foreach (var old in _recentRows)
+            try
             {
-                _tips.SetToolTip(old, null);
-                homeScroll.Controls.Remove(old);
-                old.Dispose();
-            }
-            _recentRows.Clear();
+                if (IsDisposed || refresh != _recentRefresh) return; // a newer refresh is on its way
 
-            foreach (string path in existing)
-            {
-                var row = new ListRow(GameDisplayName(path), Path.GetDirectoryName(path) ?? "");
-                _tips.SetToolTip(row, path);
-                string target = path;
-                row.Click += async (s, e) => await OpenIsoFileAsync(target);
-                _recentRows.Add(row);
-                homeScroll.Controls.Add(row); // EnableFileDrop picks it up through ControlAdded
+                homeScroll.SuspendLayout();
+                foreach (var old in _recentRows)
+                {
+                    _tips.SetToolTip(old, null);
+                    homeScroll.Controls.Remove(old);
+                    old.Dispose();
+                }
+                _recentRows.Clear();
+
+                foreach (string path in existing)
+                {
+                    var row = new ListRow(GameDisplayName(path), Path.GetDirectoryName(path) ?? "");
+                    _tips.SetToolTip(row, path);
+                    string target = path;
+                    row.Click += async (s, e) => await OpenIsoFileAsync(target);
+                    _recentRows.Add(row);
+                    homeScroll.Controls.Add(row); // EnableFileDrop picks it up through ControlAdded
+                }
+                lblNoRecent.Visible = _recentRows.Count == 0;
+                lnkClearRecent.Visible = _recentRows.Count > 0;
+                homeScroll.ResumeLayout();
+                LayoutHome();
             }
-            lblNoRecent.Visible = _recentRows.Count == 0;
-            lnkClearRecent.Visible = _recentRows.Count > 0;
-            homeScroll.ResumeLayout();
-            LayoutHome();
+            catch (Exception) { } // nobody awaits this: a failed refresh just leaves the old list
         }
 
         // Called after an ISO file opened: puts it at the top of Recent
