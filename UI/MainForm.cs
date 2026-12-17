@@ -76,8 +76,7 @@ namespace XboxImageExtractor.UI
         private Button btnRefreshDownloads;
         
         private StatusStrip statusStrip;
-        private ToolStripStatusLabel statusFilesLabel;
-        private ToolStripStatusLabel statusSizeLabel;
+        private ToolStripStatusLabel statusIsoLabel; // "7 folders · 167 files · 7.3 GB", only on the ISO tabs
         
         private ToolStripStatusLabel currentFileLabelText;
         private ToolStripProgressBar currentFileProgress;
@@ -184,16 +183,15 @@ namespace XboxImageExtractor.UI
 
             // Status Strip
             statusStrip = new StatusStrip();
-            statusFilesLabel = new ToolStripStatusLabel("Directories: 0  Files: 0") { Width = 160 };
-            statusSizeLabel = new ToolStripStatusLabel("Total Size: 0 Bytes") { Width = 150 };
+            statusIsoLabel = new ToolStripStatusLabel() { Visible = false };
             
-            currentFileNameLabel = new ToolStripStatusLabel("Idle") { Spring = true, TextAlign = ContentAlignment.MiddleLeft };
+            currentFileNameLabel = new ToolStripStatusLabel("") { Spring = true, TextAlign = ContentAlignment.MiddleLeft };
             
-            currentFileLabelText = new ToolStripStatusLabel("File Progress: 0%");
-            currentFileProgress = new ToolStripProgressBar() { Width = 100, Visible = true };
+            currentFileLabelText = new ToolStripStatusLabel("File Progress: 0%") { Visible = false };
+            currentFileProgress = new ToolStripProgressBar() { Width = 100, Visible = false };
             
-            overallLabelText = new ToolStripStatusLabel("Total Progress: 0%");
-            overallProgress = new ToolStripProgressBar() { Width = 100, Visible = true };
+            overallLabelText = new ToolStripStatusLabel("Total Progress: 0%") { Visible = false };
+            overallProgress = new ToolStripProgressBar() { Width = 100, Visible = false };
 
             btnCancelExtract = new ToolStripButton("Cancel") { Visible = false };
             btnCancelExtract.Click += (s, e) =>
@@ -205,9 +203,7 @@ namespace XboxImageExtractor.UI
 
             statusStrip.Items.AddRange(new ToolStripItem[] 
             { 
-                statusFilesLabel, 
-                new ToolStripSeparator(), 
-                statusSizeLabel,
+                statusIsoLabel,
                 currentFileNameLabel,
                 btnCancelExtract,
                 currentFileLabelText,
@@ -878,15 +874,11 @@ namespace XboxImageExtractor.UI
                 
                 PopulateTree(_currentArchive.RootDirectory);
                 
-                statusFilesLabel.Text = $"Directories: {_currentArchive.DirectoryCount}  Files: {_currentArchive.FileCount}";
-                statusSizeLabel.Text = $"Total Size: {FormatBytes(_currentArchive.TotalImageSize)}";
-                
-                
                 UpdateImageMenus();
                 
                 string displayName = filePath.StartsWith(@"\\.\") ? filePath.Substring(4) + " (Optical Drive)" : Path.GetFileName(filePath);
                 this.Text = $"Xbox Image Extractor by Dromex - {displayName}";
-                currentFileNameLabel.Text = "Idle";
+                currentFileNameLabel.Text = "";
                 return true;
             }
             catch (Exception ex)
@@ -920,13 +912,11 @@ namespace XboxImageExtractor.UI
                 treeViewClassic.Nodes.Add(rootNode);
                 rootNode.Expand();
                 
-                statusFilesLabel.Text = $"Dirs: {_currentClassicArchive.DirectoryCount} Files: {_currentClassicArchive.FileCount}";
-                
                 btnLoadClassicIso.Visible = false;
                 splitContainerClassic.Visible = true;
                 SetTreeWidth(splitContainerClassic); // now it has its real size
                 treeViewClassic.SelectedNode = rootNode; // show the top folder's files right away
-                currentFileNameLabel.Text = "Idle";
+                currentFileNameLabel.Text = "";
                 UpdateImageMenus();
                 return true;
             }
@@ -934,7 +924,7 @@ namespace XboxImageExtractor.UI
             {
                 _currentClassicArchive?.Dispose();
                 _currentClassicArchive = null;
-                currentFileNameLabel.Text = "Idle";
+                currentFileNameLabel.Text = "";
                 ShowError("Couldn't open the Classic Xbox ISO.", ex, "Open ISO");
                 return false;
             }
@@ -1133,7 +1123,7 @@ namespace XboxImageExtractor.UI
                         {
                             MessageBox.Show("Formatting failed or was interrupted by the system.", "FAT32 Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
                             btnInstallSoftmod.Enabled = true;
-                            currentFileNameLabel.Text = "Idle";
+                            currentFileNameLabel.Text = "";
                             return;
                         }
 
@@ -1144,13 +1134,15 @@ namespace XboxImageExtractor.UI
                 }
 
                 btnInstallSoftmod.Enabled = false;
+                ShowProgressBars(false, true);
                 var installProgress = new Progress<ExtractionProgress>(p => 
                 {
                     if (IsDisposed) return;
                     currentFileNameLabel.Text = p.CurrentFileName;
                     if (p.OverallTotalBytes > 0)
                     {
-                        overallProgress.Value = (int)((double)p.OverallExtractedBytes / p.OverallTotalBytes * 100);
+                        overallProgress.Value = Math.Clamp((int)((double)p.OverallExtractedBytes / p.OverallTotalBytes * 100), 0, 100);
+                        overallLabelText.Text = $"Total Progress: {overallProgress.Value}%";
                     }
                 });
                 try
@@ -1166,9 +1158,9 @@ namespace XboxImageExtractor.UI
                 {
                     if (!IsDisposed)
                     {
-                        overallProgress.Value = 0;
+                        ResetProgressBars();
                         btnInstallSoftmod.Enabled = true;
-                        currentFileNameLabel.Text = "Idle";
+                        currentFileNameLabel.Text = "";
                     }
                 }
             }
@@ -1363,6 +1355,18 @@ namespace XboxImageExtractor.UI
             // Opening an image replaces the current one, so Open stays enabled
             closeIsoMenuItem.Enabled = !_openingImage && (tabControl.SelectedTab == tab360 && _currentArchive != null
                 || tabControl.SelectedTab == tabClassic && _currentClassicArchive != null);
+            UpdateIsoStats();
+        }
+
+        // Folder, file and size counts of the image on the visible ISO tab; hidden on every other tab
+        private void UpdateIsoStats()
+        {
+            var archive = tabControl.SelectedTab == tab360 ? _currentArchive
+                : tabControl.SelectedTab == tabClassic ? _currentClassicArchive : null;
+            statusIsoLabel.Visible = archive != null;
+            if (archive == null) return;
+            statusIsoLabel.Text = $"{archive.DirectoryCount} {(archive.DirectoryCount == 1 ? "folder" : "folders")} · "
+                + $"{archive.FileCount} {(archive.FileCount == 1 ? "file" : "files")} · {FormatBytes(archive.TotalImageSize)}";
         }
 
         private void CloseCurrentClassicIso()
@@ -1373,11 +1377,6 @@ namespace XboxImageExtractor.UI
             listViewClassic.Items.Clear();
             splitContainerClassic.Visible = false;
             btnLoadClassicIso.Visible = true;
-            if (_currentArchive == null)
-            {
-                statusFilesLabel.Text = "Directories: 0  Files: 0";
-                statusSizeLabel.Text = "Total Size: 0 Bytes";
-            }
             UpdateImageMenus();
         }
 
@@ -1394,10 +1393,8 @@ namespace XboxImageExtractor.UI
             
             UpdateImageMenus();
             
-            statusFilesLabel.Text = "Directories: 0  Files: 0";
-            statusSizeLabel.Text = "Total Size: 0 Bytes";
             this.Text = "Xbox Image Extractor by Dromex (GDFX/XISO)";
-            currentFileNameLabel.Text = "Idle";
+            currentFileNameLabel.Text = "";
             ResetProgressBars();
         }
 
@@ -1616,7 +1613,7 @@ namespace XboxImageExtractor.UI
                 try { Directory.Delete(tempPath, true); } catch { } 
                 if (!IsDisposed)
                 {
-                    currentFileNameLabel.Text = cancelled ? "Extraction cancelled" : "Idle";
+                    currentFileNameLabel.Text = cancelled ? "Extraction cancelled" : "";
                     ResetProgressBars();
                 }
                 EndBusy(true);
@@ -1758,6 +1755,7 @@ namespace XboxImageExtractor.UI
                 overallLabelText.Text = $"Total Progress: {overallProgress.Value}%";
             });
 
+            ShowProgressBars(true, true);
             var extractor = new GdfxExtractor();
             _extractCts = new CancellationTokenSource();
             btnCancelExtract.Enabled = true;
@@ -1781,6 +1779,13 @@ namespace XboxImageExtractor.UI
             currentFileLabelText.Text = "File Progress: 0%";
             overallProgress.Value = 0;
             overallLabelText.Text = "Total Progress: 0%";
+            ShowProgressBars(false, false); // bars show only while a job runs
+        }
+
+        private void ShowProgressBars(bool fileBar, bool overallBar)
+        {
+            currentFileLabelText.Visible = currentFileProgress.Visible = fileBar;
+            overallLabelText.Visible = overallProgress.Visible = overallBar;
         }
 
         private void BeginBusy(bool critical)
