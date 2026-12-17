@@ -29,7 +29,6 @@ namespace XboxImageExtractor.UI
         private readonly Dictionary<ListView, ColumnHeader[]> _techColumns = new(); // Attributes and Absolute Offset, shown on request
         private ToolStripMenuItem techColumnsMenuItem;
         private readonly Dictionary<ListView, ListViewSorter> _sorters = new();
-        private ListViewSorter _gamesSorter;
         
         // Classic Xbox Tab Components
         private SplitContainer splitContainerClassic;
@@ -44,22 +43,8 @@ namespace XboxImageExtractor.UI
         private Button btnRefreshUsb;
         private Label lblNoUsb;
         
-        // Game Downloader Tab Components
-        private ListView lvGames;
-        private TextBox txtSearchGames;
-        private ComboBox cbSystemFilter;
-        private Button btnLoadGameList;
-        private Button btnDownloadGame;
-        private Button btnDownloadsMenu;
+        // Get Games tab fields live in MainForm.GetGames.cs
         private readonly ToolTip _tips = new ToolTip();
-        private Button btnPauseDownload;
-        private Button btnCancelDownload;
-        private Panel pnlDownloadNotification;
-        private Label lblDownloadStatus;
-        private ProgressBar pbDownload;
-        private List<VimmGame> _allGames = new List<VimmGame>();
-        private CancellationTokenSource _downloadCts;
-        private Task? _downloadTask;              // running game download, awaited before closing
         private CancellationTokenSource? _unpackCts;
         private Task? _unpackTask;                // running Extract & Load, awaited before closing
         private CancellationTokenSource? _extractCts;
@@ -67,16 +52,8 @@ namespace XboxImageExtractor.UI
         private ToolStripButton btnCancelExtract;
         private bool _closeConfirmed;             // user already said "cancel and close"
         private bool _closeWaiting;               // waiting for jobs to stop before closing
-        private bool _isDownloading = false;
-        private System.Windows.Forms.Timer _hidePanelTimer; // hides the download panel 15 s after a download ends
         private int _busyCount;     // long jobs in progress (extract, burn, format, softmod)
         private int _criticalCount; // of those, jobs that must never be cut off (burn, format, softmod install)
-        private CancellationTokenSource? _browseCts; // running "Browse full list"
-        private Label lblGamesInfo;                // empty state, progress and messages on the Get Games tab
-        private Button btnGamesRetry;
-        private Action? _gamesRetryAction;
-        private System.Windows.Forms.Timer _searchDebounceTimer;
-        private CancellationTokenSource _searchCts;
         private ListView lvMyDownloads;
         private Button btnRefreshDownloads;
         
@@ -288,195 +265,7 @@ namespace XboxImageExtractor.UI
             RefreshUsbDrives();
 
             // === TAB 5: GAME DOWNLOADER ===
-            var tabDownloader = new TabPage("Get Games");
-            
-            var lblFilter = new Label { Text = "System:", Margin = new Padding(3, 8, 3, 3), AutoSize = true };
-            cbSystemFilter = new ComboBox { Width = 120, DropDownStyle = ComboBoxStyle.DropDownList };
-            cbSystemFilter.Items.AddRange(new object[] { "All", "Xbox 360", "Xbox" });
-            cbSystemFilter.SelectedIndex = 0;
-            cbSystemFilter.SelectedIndexChanged += (s, e) => {
-                _searchCts?.Cancel(); // a search for the old system must not fill the list
-                FilterGameList();
-                if (txtSearchGames.Text.Trim().Length >= 2) { _searchDebounceTimer.Stop(); _searchDebounceTimer.Start(); } // search again for the new system
-            };
-            
-            var lblSearch = new Label { Text = "Search:", Margin = new Padding(15, 8, 3, 3), AutoSize = true };
-            txtSearchGames = new TextBox { Width = 250 };
-            txtSearchGames.PlaceholderText = "Type a game name...";
-            
-            // Debounced live search - queries Vimm API after 500ms of no typing
-            _searchDebounceTimer = new System.Windows.Forms.Timer { Interval = 500 };
-            _searchDebounceTimer.Tick += async (s2, e2) => {
-                _searchDebounceTimer.Stop();
-                string query = txtSearchGames.Text.Trim();
-                if (query.Length < 2) { _searchCts?.Cancel(); FilterGameList(); return; }
-                
-                // Cancel previous search
-                _searchCts?.Cancel();
-                _searchCts = new CancellationTokenSource();
-                var token = _searchCts.Token;
-                
-                SetGamesInfo($"Searching for '{query}'...");
-                try
-                {
-                    string systemFilter = cbSystemFilter.SelectedItem?.ToString() ?? "All";
-                    string vimmSystem = systemFilter == "Xbox 360" ? "Xbox360" : (systemFilter == "Xbox" ? "Xbox" : "All");
-                    var results = await VimmScraper.SearchGamesAsync(query, vimmSystem, token);
-                    
-                    if (token.IsCancellationRequested) return;
-                    // The box or the system changed while we waited: these results are stale
-                    if (txtSearchGames.Text.Trim() != query || (cbSystemFilter.SelectedItem?.ToString() ?? "All") != systemFilter) return;
-                    
-                    // Merge search results into master list
-                    foreach (var g in results)
-                    {
-                        if (!_allGames.Any(x => x.Id == g.Id))
-                            _allGames.Add(g);
-                    }
-                    
-                    // Show ONLY search results in the list (direct display)
-                    lvGames.Items.Clear();
-                    lvGames.BeginUpdate();
-                    foreach (var game in results.OrderBy(g => g.Title))
-                    {
-                        var item = new ListViewItem(game.Title);
-                        item.SubItems.Add(game.System == "Xbox360" ? "Xbox 360" : "Xbox");
-                        item.SubItems.Add(game.Id);
-                        item.Tag = game;
-                        lvGames.Items.Add(item);
-                    }
-                    lvGames.EndUpdate();
-                    _gamesSorter.Apply();
-                    SetGamesInfo(results.Count > 0 ? $"Found {results.Count} results for '{query}'." : $"No games found for '{query}'.");
-                }
-                catch (Exception ex)
-                {
-                    // A newer search replaced this one: say nothing. Otherwise show why it failed.
-                    if (!token.IsCancellationRequested) SetGamesInfo($"Search failed: {ex.Message}", () => { _searchDebounceTimer.Stop(); _searchDebounceTimer.Start(); });
-                }
-            };
-            txtSearchGames.TextChanged += (s, e) => {
-                _searchDebounceTimer.Stop();
-                _searchCts?.Cancel(); // the old search is for text that is gone
-                if (txtSearchGames.Text.Trim().Length < 2) { FilterGameList(); return; }
-                _searchDebounceTimer.Start();
-            };
-            
-            btnLoadGameList = new Button { Text = "Browse full list", Margin = new Padding(15, 3, 3, 3), Width = 130, Height = 28 };
-            btnLoadGameList.Click += BtnLoadGameList_Click;
-            
-            btnDownloadGame = new Button { Text = "Download Selected", Width = 140, Height = 28, Enabled = false };
-            btnDownloadGame.Click += BtnDownloadGame_Click;
-
-            // Shows or hides the download progress panel; the count appears while a download runs
-            btnDownloadsMenu = new Button 
-            { 
-                Text = "Downloads", 
-                Margin = new Padding(20, 3, 3, 3),
-                Size = new Size(110, 28) // fixed, so "Downloads (1)" fits
-            };
-            _tips.SetToolTip(btnDownloadsMenu, "Show or hide the download progress");
-            btnDownloadsMenu.Click += (s, e) => { pnlDownloadNotification.Visible = !pnlDownloadNotification.Visible; };
-            
-            lvGames = new ListView 
-            { 
-                Dock = DockStyle.Fill,
-                View = View.Details, 
-                FullRowSelect = true, 
-                GridLines = true,
-                MultiSelect = false
-            };
-            lvGames.Columns.Add("Title", 500);
-            lvGames.Columns.Add("System", 120);
-            lvGames.Columns.Add("Vimm ID", 100);
-            _gamesSorter = new ListViewSorter(lvGames, (item, col) =>
-                col == 2 && long.TryParse(item.SubItems[2].Text, out long id) ? id : item.SubItems[col].Text);
-            // Double-click starts the download, with the same checks as the button
-            lvGames.MouseDoubleClick += (s, e) => { if (lvGames.GetItemAt(e.X, e.Y) != null) BtnDownloadGame_Click(s, e); };
-            lvGames.SelectedIndexChanged += (s, e) => { btnDownloadGame.Enabled = lvGames.SelectedItems.Count > 0 && !_isDownloading; };
-            
-            // Download notification panel (Chrome-style dropdown menu)
-            pnlDownloadNotification = new Panel 
-            { 
-                Height = 130,
-                Dock = DockStyle.Bottom, // sits above the status bar, outside the tab control, so it stays usable while the tabs are locked
-                BackColor = Color.FromArgb(240, 240, 240),
-                BorderStyle = BorderStyle.FixedSingle,
-                Visible = false
-            };
-            _hidePanelTimer = new System.Windows.Forms.Timer { Interval = 15000 };
-            _hidePanelTimer.Tick += (s, e) =>
-            {
-                _hidePanelTimer.Stop();
-                if (IsDisposed || _isDownloading) return;
-                pnlDownloadNotification.Visible = false;
-                lblDownloadStatus.ForeColor = Color.Black;
-            };
-            lblDownloadStatus = new Label
-            {
-                ForeColor = Color.Black,
-                Dock = DockStyle.Fill,
-                AutoEllipsis = true, // a long title must not push the size line out
-                Text = "No active downloads."
-            };
-            pbDownload = new ProgressBar
-            {
-                Dock = DockStyle.Fill,
-                Style = ProgressBarStyle.Continuous
-            };
-            btnPauseDownload = new Button { Text = "Pause", Dock = DockStyle.Fill };
-            btnCancelDownload = new Button { Text = "Cancel", Dock = DockStyle.Fill };
-
-            btnPauseDownload.Click += (s, e) => {
-                GameDownloader.IsPaused = !GameDownloader.IsPaused;
-                btnPauseDownload.Text = GameDownloader.IsPaused ? "Resume" : "Pause";
-            };
-            btnCancelDownload.Click += (s, e) => {
-                _downloadCts?.Cancel();
-                btnCancelDownload.Enabled = false;
-            };
-
-            // Status text on top, progress bar under it, the two buttons in a row at the bottom
-            var downloadLayout = new TableLayoutPanel
-            {
-                Dock = DockStyle.Left,
-                Width = 340,
-                ColumnCount = 2,
-                RowCount = 3,
-                Padding = new Padding(6)
-            };
-            downloadLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
-            downloadLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
-            downloadLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-            downloadLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 24));
-            downloadLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 34));
-            downloadLayout.Controls.Add(lblDownloadStatus, 0, 0);
-            downloadLayout.SetColumnSpan(lblDownloadStatus, 2);
-            downloadLayout.Controls.Add(pbDownload, 0, 1);
-            downloadLayout.SetColumnSpan(pbDownload, 2);
-            downloadLayout.Controls.Add(btnPauseDownload, 0, 2);
-            downloadLayout.Controls.Add(btnCancelDownload, 1, 2);
-            pnlDownloadNotification.Controls.Add(downloadLayout);
-
-            // Controls sit in a top bar; the list fills the rest, so nothing falls off the tab
-            var pnlGamesTop = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = true };
-            pnlGamesTop.Controls.Add(lblFilter);
-            pnlGamesTop.Controls.Add(cbSystemFilter);
-            pnlGamesTop.Controls.Add(lblSearch);
-            pnlGamesTop.Controls.Add(txtSearchGames);
-            pnlGamesTop.Controls.Add(btnLoadGameList);
-            pnlGamesTop.Controls.Add(btnDownloadGame);
-            pnlGamesTop.Controls.Add(btnDownloadsMenu);
-            lblGamesInfo = new Label { AutoSize = true, MaximumSize = new Size(640, 0), Margin = new Padding(3, 6, 3, 3), Text = EmptyGamesText };
-            btnGamesRetry = new Button { Text = "Retry", AutoSize = true, Visible = false };
-            btnGamesRetry.Click += (s, e) => _gamesRetryAction?.Invoke();
-            var pnlGamesInfo = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false };
-            pnlGamesInfo.Controls.Add(lblGamesInfo);
-            pnlGamesInfo.Controls.Add(btnGamesRetry);
-            tabDownloader.Padding = new Padding(10);
-            tabDownloader.Controls.Add(lvGames);
-            tabDownloader.Controls.Add(pnlGamesInfo);
-            tabDownloader.Controls.Add(pnlGamesTop);
+            var tabDownloader = BuildGetGamesTab();
             
             // === TAB 7: MY DOWNLOADS ===
             var tabMyDownloads = new TabPage("My Downloads");
@@ -687,7 +476,6 @@ namespace XboxImageExtractor.UI
 
             // Layout
             this.Controls.Add(tabControl);
-            this.Controls.Add(pnlDownloadNotification);
             this.Controls.Add(statusStrip);
             this.Controls.Add(menuStrip);
             this.MainMenuStrip = menuStrip;
@@ -864,10 +652,6 @@ namespace XboxImageExtractor.UI
             if (tab == null) return;
             if (tab.Contains(btnRefreshDownloads))
                 btnRefreshDownloads.PerformClick();
-            else if (tab.Contains(btnLoadGameList))
-            {
-                if (_browseCts == null) btnLoadGameList.PerformClick(); // not while a fetch is already running (it would cancel it)
-            }
             else if (tab.Contains(cbUsbDrives))
                 RefreshUsbDrives((cbUsbDrives.SelectedItem as UsbDriveItem)?.Name);
         }
@@ -1240,193 +1024,6 @@ namespace XboxImageExtractor.UI
                 if (!IsDisposed) btnInstallSoftmod.Enabled = cbUsbDrives.Items.Count > 0;
                 EndBusy(true);
             }
-        }
-
-        private const string EmptyGamesText = "Type a game name to search Vimm's Lair.";
-
-        // Message line above the games list; retry (if given) shows a Retry button that runs it
-        private void SetGamesInfo(string text, Action? retry = null)
-        {
-            if (IsDisposed) return;
-            lblGamesInfo.Text = text;
-            _gamesRetryAction = retry;
-            btnGamesRetry.Visible = retry != null;
-        }
-
-        // Starts the full-list fetch; while it runs the same button cancels it
-        private async void BtnLoadGameList_Click(object sender, EventArgs e)
-        {
-            if (_browseCts != null)
-            {
-                _browseCts.Cancel();
-                btnLoadGameList.Enabled = false;
-                btnLoadGameList.Text = "Cancelling...";
-                return;
-            }
-            var cts = _browseCts = new CancellationTokenSource();
-            var ct = cts.Token;
-            btnLoadGameList.Text = "Cancel";
-            _searchDebounceTimer.Stop();
-            _searchCts?.Cancel();
-            txtSearchGames.Clear(); // the full list is shown, not a search (an empty box starts no search)
-            lvGames.Items.Clear();
-            _allGames.Clear();
-            SetGamesInfo("Loading the full list...");
-
-            var progress = new Progress<string>(s => { if (!IsDisposed && _browseCts == cts) SetGamesInfo(s); });
-            var gamesFound = new Progress<List<VimmGame>>(batch => 
-            {
-                // We add the newly discovered batch, deduplicate
-                _allGames.AddRange(batch);
-                var dedup = _allGames.GroupBy(g => g.Id).Select(g => g.First()).OrderBy(g => g.Title).ToList();
-                _allGames.Clear();
-                _allGames.AddRange(dedup);
-                // Only refresh the list if user is NOT actively searching via the search box
-                if (string.IsNullOrWhiteSpace(txtSearchGames.Text))
-                    FilterGameList();
-            });
-            
-            try
-            {
-                // Scrape Xbox 360 first
-                var failed = await VimmScraper.ScrapeGamesAsync("Xbox360", progress, gamesFound, ct);
-                // Scrape Original Xbox second
-                failed = failed.Concat(await VimmScraper.ScrapeGamesAsync("Xbox", progress, gamesFound, ct)).Distinct().ToList();
-                
-                if (failed.Count > 0 && _allGames.Count == 0)
-                    SetGamesInfo("Couldn't reach Vimm's Lair. Check your connection.", () => btnLoadGameList.PerformClick());
-                else if (failed.Count > 0)
-                {
-                    string letters = failed.Count > 6 ? $"{string.Join(", ", failed.Take(6))} and {failed.Count - 6} more" : string.Join(", ", failed);
-                    SetGamesInfo($"Couldn't load some of the list (letters: {letters}).", () => btnLoadGameList.PerformClick());
-                }
-                else
-                    SetGamesInfo($"Loaded {_allGames.Count} games.");
-            }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested)
-            {
-                SetGamesInfo($"Cancelled. {_allGames.Count} games loaded so far.");
-            }
-            catch (Exception ex)
-            {
-                SetGamesInfo($"Couldn't load the game list: {ex.Message}", () => btnLoadGameList.PerformClick());
-            }
-            finally
-            {
-                if (!IsDisposed) FilterGameList(); // show what was loaded (batches only redraw while the box is empty); _browseCts is still set, so the message above stays
-                _browseCts = null;
-                cts.Dispose();
-                if (!IsDisposed)
-                {
-                    btnLoadGameList.Enabled = true;
-                    btnLoadGameList.Text = "Browse full list";
-                }
-            }
-        }
-
-        private void FilterGameList()
-        {
-            string search = txtSearchGames.Text.Trim().ToLowerInvariant();
-            string system = cbSystemFilter.SelectedItem?.ToString() ?? "All";
-
-            lvGames.Items.Clear();
-            lvGames.BeginUpdate();
-
-            foreach (var game in _allGames)
-            {
-                bool matchSystem = system == "All" 
-                    || (system == "Xbox 360" && game.System == "Xbox360")
-                    || (system == "Xbox" && game.System == "Xbox");
-                    
-                bool matchSearch = string.IsNullOrEmpty(search) || game.Title.ToLowerInvariant().Contains(search);
-
-                if (matchSystem && matchSearch)
-                {
-                    var item = new ListViewItem(game.Title);
-                    item.SubItems.Add(game.System == "Xbox360" ? "Xbox 360" : "Xbox");
-                    item.SubItems.Add(game.Id);
-                    item.Tag = game;
-                    lvGames.Items.Add(item);
-                }
-            }
-            lvGames.EndUpdate();
-            _gamesSorter.Apply();
-
-            // Nothing to show: say what to do (not while a fetch is writing its own progress)
-            if (lvGames.Items.Count == 0 && _browseCts == null)
-                SetGamesInfo(string.IsNullOrEmpty(search) || search.Length < 2 ? EmptyGamesText : "No games match.");
-        }
-
-        private async void BtnDownloadGame_Click(object sender, EventArgs e)
-        {
-            if (_isDownloading) return;
-            if (_busyCount > 0 || _closeWaiting || _closeConfirmed) return; // window is locked for another job
-            if (lvGames.SelectedItems.Count == 0) return;
-            _isDownloading = true;
-            UpdateDownloadsButton();
-            _hidePanelTimer.Stop(); // a new download keeps its panel open
-            
-            var game = (VimmGame)lvGames.SelectedItems[0].Tag;
-
-            string downloadPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
-            
-            pnlDownloadNotification.Visible = true;
-            lblDownloadStatus.Text = $"Starting: {game.Title}";
-            pbDownload.Value = 0;
-            btnDownloadGame.Enabled = false;
-
-            XboxImageExtractor.Core.GameDownloader.IsPaused = false;
-            btnPauseDownload.Text = "Pause";
-            btnPauseDownload.Enabled = true;
-            btnCancelDownload.Enabled = true;
-            _downloadCts = new CancellationTokenSource();
-            var progress = new Progress<DownloadProgress>(p =>
-            {
-                if (p.HasError)
-                {
-                    lblDownloadStatus.Text = $"Error: {p.ErrorMessage}";
-                    lblDownloadStatus.ForeColor = Color.Red;
-                    return;
-                }
-                if (p.IsComplete)
-                {
-                    lblDownloadStatus.Text = $"Done! {game.Title} was saved to your Downloads folder.";
-                    lblDownloadStatus.ForeColor = Color.Green;
-                    pbDownload.Value = 100;
-                    return;
-                }
-                lblDownloadStatus.ForeColor = Color.Black;
-                string sizeInfo = p.TotalBytes > 0
-                    ? $"{FormatBytes(p.DownloadedBytes)} / {FormatBytes(p.TotalBytes)}"
-                    : $"{FormatBytes(p.DownloadedBytes)}";
-                lblDownloadStatus.Text = $"{game.Title}\n{sizeInfo} ({p.PercentComplete}%)";
-                pbDownload.Value = Math.Min(100, Math.Max(0, p.PercentComplete));
-            });
-
-            try
-            {
-                _downloadTask = GameDownloader.DownloadGameAsync(game, downloadPath, progress, _downloadCts.Token);
-                await _downloadTask;
-            }
-            finally
-            {
-                _isDownloading = false;
-                if (!IsDisposed)
-                {
-                    UpdateDownloadsButton();
-                    btnDownloadGame.Enabled = lvGames.SelectedItems.Count > 0;
-                    btnPauseDownload.Enabled = false;
-                    btnCancelDownload.Enabled = false;
-                    GameDownloader.IsPaused = false;
-                    btnPauseDownload.Text = "Pause";
-                    _hidePanelTimer.Start(); // auto-hide after 15 seconds; a new download stops it
-                }
-            }
-        }
-
-        private void UpdateDownloadsButton()
-        {
-            btnDownloadsMenu.Text = _isDownloading ? "Downloads (1)" : "Downloads";
         }
 
         // Close Image closes the image on the visible ISO tab
@@ -2019,7 +1616,6 @@ namespace XboxImageExtractor.UI
             _settings.Height = bounds.Height;
             _settings.Maximized = WindowState == FormWindowState.Maximized;
             _settings.Save();
-            _hidePanelTimer?.Dispose();
             _browseCts?.Cancel();
             base.OnFormClosed(e);
         }
@@ -2037,21 +1633,20 @@ namespace XboxImageExtractor.UI
                 // Already stopping the jobs; the window closes when they end
                 e.Cancel = true;
             }
-            else if (!_closeConfirmed && (_busyCount > 0 || _isDownloading))
+            else if (!_closeConfirmed && _busyCount > 0)
             {
-                var answer = MessageBox.Show("An extraction or download is still running. Cancel it and close?", "Operation In Progress", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
+                var answer = MessageBox.Show("An extraction is still running. Cancel it and close?", "Operation In Progress", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
                 if (answer != DialogResult.Yes)
                 {
                     e.Cancel = true;
                 }
                 else
                 {
-                    _downloadCts?.Cancel();
                     _unpackCts?.Cancel();
                     _extractCts?.Cancel();
 
-                    // Wait for the download / Extract & Load / ISO extract to delete their partial files, then close
-                    var running = new[] { _downloadTask, _unpackTask, _extractTask }.OfType<Task>().Where(t => !t.IsCompleted).ToArray();
+                    // Wait for the Unpack and open / ISO extract to delete their partial files, then close
+                    var running = new[] { _unpackTask, _extractTask }.OfType<Task>().Where(t => !t.IsCompleted).ToArray();
                     if (running.Length > 0)
                     {
                         e.Cancel = true;
@@ -2080,7 +1675,6 @@ namespace XboxImageExtractor.UI
             if (IsDisposed) return;
             if (enable && _busyCount > 0) return; // another long job is still running
             if (enable && (_closeWaiting || _closeConfirmed)) return; // the window is about to close
-            if (!enable && _isDownloading) pnlDownloadNotification.Visible = true; // keep Pause/Cancel reachable
             menuStrip.Enabled = enable;
             tabControl.Enabled = enable;
             treeView.Enabled = enable;
