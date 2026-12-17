@@ -45,8 +45,24 @@ namespace XboxImageExtractor.UI
         private ListViewSorter _gamesSorter;
         private List<VimmGame> _allGames = new List<VimmGame>();   // everything we know locally
         private readonly Dictionary<string, SavedGameList> _savedLists = new(); // saved full lists by system, loaded at startup
+        private ComboBox cbRegionFilter;
+        private CheckBox chkIncludeWorld;
         private Label lblListSaved;                                  // "Game list saved <date>."
         private List<VimmGame>? _searchResults;                      // answer of the last search sent to Vimm (null: showing the local list)
+
+        private static readonly object[] RegionChoices = { "All regions", "USA", "Europe", "World", "Japan", "Other" };
+        private static readonly string[] NamedRegions = { "USA", "Europe", "World", "Japan" };
+
+        // Exact match on any of the game's regions; "Other" is any region that is not one of the four named ones.
+        // World releases are added to a specific region while "Include World releases" is ticked.
+        private bool MatchesRegion(VimmGame g)
+        {
+            string region = (string)(cbRegionFilter.SelectedItem ?? "All regions");
+            if (region == "All regions") return true;
+            bool Has(string r) => g.Regions.Any(x => string.Equals(x, r, StringComparison.OrdinalIgnoreCase));
+            bool match = region == "Other" ? g.Regions.Any(x => !NamedRegions.Contains(x, StringComparer.OrdinalIgnoreCase)) : Has(region);
+            return match || (chkIncludeWorld.Checked && Has("World"));
+        }
 
         private string[] SelectedSlugs => SystemChoices[Math.Max(0, cbSystemFilter.SelectedIndex)].Slugs;
         private string SelectedSystemParam => SelectedSlugs.Length == 1 ? SelectedSlugs[0] : "All";
@@ -68,6 +84,20 @@ namespace XboxImageExtractor.UI
             cbSystemFilter.Items.AddRange(SystemChoices.Select(c => (object)c.Label).ToArray());
             cbSystemFilter.SelectedIndex = 0;
             cbSystemFilter.SelectedIndexChanged += (s, e) => { UpdateListStatus(); OnSearchInputChanged(); };
+
+            var lblRegion = new Label { Text = "Region:", Margin = new Padding(15, 8, 3, 3), AutoSize = true };
+            cbRegionFilter = new ComboBox { Width = 110, DropDownStyle = ComboBoxStyle.DropDownList };
+            cbRegionFilter.Items.AddRange(RegionChoices);
+            cbRegionFilter.SelectedIndex = 0;
+            chkIncludeWorld = new CheckBox { Text = "Include World releases", Checked = true, AutoSize = true, Margin = new Padding(6, 6, 3, 3) };
+            cbRegionFilter.SelectedIndexChanged += (s, e) =>
+            {
+                // World rows are added to a specific region; "All regions" and "World" already include them
+                chkIncludeWorld.Enabled = cbRegionFilter.SelectedIndex > 0 && (string)cbRegionFilter.SelectedItem! != "World";
+                FilterGameList();
+            };
+            chkIncludeWorld.CheckedChanged += (s, e) => FilterGameList();
+            chkIncludeWorld.Enabled = false;
 
             var lblSearch = new Label { Text = "Search:", Margin = new Padding(15, 8, 3, 3), AutoSize = true };
             txtSearchGames = new TextBox { Width = 230, PlaceholderText = "Type a game name..." };
@@ -114,6 +144,9 @@ namespace XboxImageExtractor.UI
             var pnlGamesTop = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = true };
             pnlGamesTop.Controls.Add(lblFilter);
             pnlGamesTop.Controls.Add(cbSystemFilter);
+            pnlGamesTop.Controls.Add(lblRegion);
+            pnlGamesTop.Controls.Add(cbRegionFilter);
+            pnlGamesTop.Controls.Add(chkIncludeWorld);
             pnlGamesTop.Controls.Add(lblSearch);
             pnlGamesTop.Controls.Add(txtSearchGames);
             pnlGamesTop.Controls.Add(btnLoadGameList);
@@ -131,9 +164,19 @@ namespace XboxImageExtractor.UI
             pnlGamesInfo.Controls.Add(btnGamesRetry);
             pnlGamesInfo.Controls.Add(btnGamesOpenBrowser);
 
+            var lblDiscNote = new Label
+            {
+                Dock = DockStyle.Bottom,
+                AutoSize = true,
+                ForeColor = SystemColors.GrayText,
+                Padding = new Padding(0, 6, 0, 0),
+                Text = "Not signed in to Vimm's Lair, so only the first disc of multi-disc games is listed. The game's page on Vimm shows every disc."
+            };
+
             tab.Padding = new Padding(10);
             LoadSavedLists(); // from disk, no network
             tab.Controls.Add(lvGames);
+            tab.Controls.Add(lblDiscNote);
             tab.Controls.Add(pnlGamesInfo);
             tab.Controls.Add(pnlGamesTop);
             UpdateListStatus();
@@ -449,7 +492,7 @@ namespace XboxImageExtractor.UI
                 ? _searchResults
                 : _allGames.Where(g => slugs.Contains(g.System)
                     && (search.Length == 0 || g.Title.Contains(search, StringComparison.OrdinalIgnoreCase)));
-            var shown = source.OrderBy(g => g.Title, StringComparer.OrdinalIgnoreCase).ToList();
+            var shown = source.Where(MatchesRegion).OrderBy(g => g.Title, StringComparer.OrdinalIgnoreCase).ToList();
 
             lvGames.BeginUpdate();
             lvGames.Items.Clear();
