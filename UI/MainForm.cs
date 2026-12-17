@@ -59,6 +59,9 @@ namespace XboxImageExtractor.UI
         private Task? _downloadTask;              // running game download, awaited before closing
         private CancellationTokenSource? _unpackCts;
         private Task? _unpackTask;                // running Extract & Load, awaited before closing
+        private CancellationTokenSource? _extractCts;
+        private Task? _extractTask;               // running ISO extract, awaited before closing
+        private ToolStripButton btnCancelExtract;
         private bool _closeConfirmed;             // user already said "cancel and close"
         private bool _closeWaiting;               // waiting for jobs to stop before closing
         private bool _isDownloading = false;
@@ -184,6 +187,14 @@ namespace XboxImageExtractor.UI
             overallLabelText = new ToolStripStatusLabel("Total Progress: 0%");
             overallProgress = new ToolStripProgressBar() { Width = 100, Visible = true };
 
+            btnCancelExtract = new ToolStripButton("Cancel") { Visible = false };
+            btnCancelExtract.Click += (s, e) =>
+            {
+                _extractCts?.Cancel();
+                btnCancelExtract.Enabled = false;
+                currentFileNameLabel.Text = "Cancelling...";
+            };
+
             statusStrip.Items.AddRange(new ToolStripItem[] 
             { 
                 statusFilesLabel, 
@@ -193,7 +204,8 @@ namespace XboxImageExtractor.UI
                 currentFileLabelText,
                 currentFileProgress, 
                 overallLabelText,
-                overallProgress 
+                overallProgress,
+                btnCancelExtract
             });
 
             // Tabs creation
@@ -1415,6 +1427,7 @@ namespace XboxImageExtractor.UI
 
             string tempPath = Path.Combine(Path.GetTempPath(), "XboxImageExtractorBurn_" + Guid.NewGuid().ToString());
             
+            bool cancelled = false;
             BeginBusy(true);
             try
             {
@@ -1423,8 +1436,8 @@ namespace XboxImageExtractor.UI
                 string srcPath = archive.ImagePath;
                 int skipped = 0;
                 await ExecuteActionWithProgressAsync(
-                    targetEntry, tempPath, "Buffering files before burning...", async (extractor, entry, dest, prog) => {
-                        skipped = (await extractor.ExtractAsync(srcPath, entry, dest, prog)).SkippedFiles;
+                    targetEntry, tempPath, "Buffering files before burning...", async (extractor, entry, dest, prog, ct) => {
+                        skipped = (await extractor.ExtractAsync(srcPath, entry, dest, prog, ct)).SkippedFiles;
                     }
                 );
 
@@ -1442,6 +1455,10 @@ namespace XboxImageExtractor.UI
                 MessageBox.Show("Success! The game was successfully burned to an optical disc in a format intended for RGH.", "Burn Completed!", MessageBoxButtons.OK, MessageBoxIcon.Information);
 
             }
+            catch (OperationCanceledException)
+            {
+                cancelled = true; // the buffering extract was cancelled: nothing was burned
+            }
             catch (Exception ex)
             {
                 ShowError("Couldn't burn the disc.", ex, "Burn Error");
@@ -1449,7 +1466,7 @@ namespace XboxImageExtractor.UI
             finally
             {
                 try { Directory.Delete(tempPath, true); } catch { } 
-                currentFileNameLabel.Text = "Idle";
+                currentFileNameLabel.Text = cancelled ? "Extraction cancelled" : "Idle";
                 ResetProgressBars();
                 EndBusy(true);
             }
@@ -1486,8 +1503,8 @@ namespace XboxImageExtractor.UI
 
                         int skipped = 0;
                         await ExecuteActionWithProgressAsync(
-                            targetEntry, destinationFolder, "Extracting in background (Asynchronous)...", async (extractor, entry, dest, prog) => {
-                                skipped = (await extractor.ExtractAsync(srcPath, entry, dest, prog)).SkippedFiles;
+                            targetEntry, destinationFolder, "Extracting in background (Asynchronous)...", async (extractor, entry, dest, prog, ct) => {
+                                skipped = (await extractor.ExtractAsync(srcPath, entry, dest, prog, ct)).SkippedFiles;
                             }
                         );
                         timer.Stop();
@@ -1496,6 +1513,11 @@ namespace XboxImageExtractor.UI
                             MessageBox.Show($"Extracted, but {skipped} files were skipped because their names aren't safe to write on Windows.", "Extraction Warning", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                         else
                             MessageBox.Show($"Extraction successfully completed.\nDuration: {timer.Elapsed.TotalSeconds:F1} seconds", "Success", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        // Cancelled by the user or by closing: no error box
+                        if (!IsDisposed) currentFileNameLabel.Text = "Extraction cancelled";
                     }
                     catch (Exception ex)
                     {
@@ -1529,12 +1551,13 @@ namespace XboxImageExtractor.UI
             return (null, null);
         }
 
-        private async Task ExecuteActionWithProgressAsync(GdfxEntry entry, string dest, string statusInit, Func<GdfxExtractor, GdfxEntry, string, IProgress<ExtractionProgress>, Task> action)
+        private async Task ExecuteActionWithProgressAsync(GdfxEntry entry, string dest, string statusInit, Func<GdfxExtractor, GdfxEntry, string, IProgress<ExtractionProgress>, CancellationToken, Task> action)
         {
             currentFileNameLabel.Text = statusInit;
 
             var progressIndicator = new Progress<ExtractionProgress>(p => 
             {
+                if (IsDisposed) return;
                 currentFileNameLabel.Text = $"Streaming bytes: {FormatBytes(p.OverallExtractedBytes)} of {FormatBytes(p.OverallTotalBytes)} | Extracted {p.ExtractedFiles} / {p.TotalFiles} files";
                 
                 int filePct = p.CurrentFileTotalBytes > 0 ? (int)((double)p.CurrentFileExtractedBytes / p.CurrentFileTotalBytes * 100) : 100;
@@ -1547,7 +1570,20 @@ namespace XboxImageExtractor.UI
             });
 
             var extractor = new GdfxExtractor();
-            await action(extractor, entry, dest, progressIndicator);
+            _extractCts = new CancellationTokenSource();
+            btnCancelExtract.Enabled = true;
+            btnCancelExtract.Visible = true;
+            try
+            {
+                _extractTask = action(extractor, entry, dest, progressIndicator, _extractCts.Token);
+                await _extractTask;
+            }
+            finally
+            {
+                _extractTask = null;
+                _extractCts = null;
+                if (!IsDisposed) btnCancelExtract.Visible = false;
+            }
         }
 
         private void ResetProgressBars()
@@ -1610,11 +1646,10 @@ namespace XboxImageExtractor.UI
                 {
                     _downloadCts?.Cancel();
                     _unpackCts?.Cancel();
+                    _extractCts?.Cancel();
 
-                    // Wait for the download / Extract & Load to delete their partial files, then close.
-                    // A plain ISO extract has no cancellation yet (coming in a later batch), so it is not
-                    // waited for: the window closes and the file being written is left partly written.
-                    var running = new[] { _downloadTask, _unpackTask }.OfType<Task>().Where(t => !t.IsCompleted).ToArray();
+                    // Wait for the download / Extract & Load / ISO extract to delete their partial files, then close
+                    var running = new[] { _downloadTask, _unpackTask, _extractTask }.OfType<Task>().Where(t => !t.IsCompleted).ToArray();
                     if (running.Length > 0)
                     {
                         e.Cancel = true;
