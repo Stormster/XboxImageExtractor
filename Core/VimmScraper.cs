@@ -38,7 +38,8 @@ namespace XboxImageExtractor.Core
 
     public static class VimmScraper
     {
-        private static readonly HttpClient _httpClient = new HttpClient();
+        // No redirects: one gated start is one request. A 3xx counts as a failed request.
+        private static readonly HttpClient _httpClient = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false });
 
         // One gate for every vimm.net request: one at a time, at least MinGapMs between starts
         private const int MinGapMs = 2000;
@@ -86,6 +87,9 @@ namespace XboxImageExtractor.Core
                     _blockedUntilTick = Environment.TickCount64 + (long)BlockedPause.TotalMilliseconds;
                     throw new VimmBlockedException();
                 }
+                int code = (int)response.StatusCode;
+                if (code >= 300 && code < 400)
+                    throw new HttpRequestException($"Vimm's Lair redirected the request ({code}).");
                 response.EnsureSuccessStatusCode();
                 return body;
             }
@@ -98,9 +102,16 @@ namespace XboxImageExtractor.Core
         static VimmScraper()
         {
             _httpClient.DefaultRequestHeaders.Clear();
-            _httpClient.DefaultRequestHeaders.Add("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36");
-            _httpClient.DefaultRequestHeaders.Add("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,image/apng,*/*;q=0.8");
-            _httpClient.DefaultRequestHeaders.Add("Accept-Language", "en-US,en;q=0.9");
+            // An honest client: the app's name and version, and where to find it
+            string version = typeof(VimmScraper).Assembly
+                .GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
+                .OfType<System.Reflection.AssemblyInformationalVersionAttribute>()
+                .Select(a => a.InformationalVersion).FirstOrDefault() ?? "1.0";
+            int plus = version.IndexOf('+');
+            if (plus >= 0) version = version.Substring(0, plus);
+            if (version.Length == 0) version = "1.0";
+            _httpClient.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", $"XboxImageExtractor/{version} (+https://github.com/Stormster/XboxImageExtractor)");
+            _httpClient.DefaultRequestHeaders.TryAddWithoutValidation("Accept", "text/html");
             _httpClient.Timeout = TimeSpan.FromSeconds(20);
         }
 
