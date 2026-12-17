@@ -196,7 +196,7 @@ namespace XboxImageExtractor.UI
             });
 
             // Tabs creation
-            tabControl = new TabControl { Dock = DockStyle.Fill };
+            tabControl = new PageHost { Dock = DockStyle.Fill };
             tab360 = new TabPage("Xbox 360 ISO");
             tab360.Controls.Add(splitContainer);
             
@@ -277,9 +277,22 @@ namespace XboxImageExtractor.UI
             tabControl.TabPages.Add(tabSoftmod);
             tabControl.TabPages.Add(tabDownloader);
             tabControl.TabPages.Add(tabMyDownloads);
+            foreach (TabPage page in tabControl.TabPages)
+            {
+                page.UseVisualStyleBackColor = false;
+                page.BackColor = Theme.PageBack;
+            }
 
-            // Layout
+            // Flat menu and status bar
+            menuStrip.Renderer = new ToolStripProfessionalRenderer(new FlatMenuColors()) { RoundedEdges = false };
+            itemContextMenu.Renderer = new ToolStripProfessionalRenderer(new FlatMenuColors()) { RoundedEdges = false };
+            statusStrip.Renderer = new ToolStripProfessionalRenderer(new FlatMenuColors()) { RoundedEdges = false };
+            menuStrip.BackColor = Color.White;
+            menuStrip.Padding = new Padding(6, 2, 0, 2);
+
+            // Layout: docking runs from the last added control, so the sidebar sits between the menu and the status bar
             this.Controls.Add(tabControl);
+            this.Controls.Add(BuildSidebar());
             this.Controls.Add(statusStrip);
             this.Controls.Add(menuStrip);
             this.MainMenuStrip = menuStrip;
@@ -1493,6 +1506,7 @@ namespace XboxImageExtractor.UI
             if (enable && _busyCount > 0) return; // another long job is still running
             if (enable && (_closeWaiting || _closeConfirmed)) return; // the window is about to close
             menuStrip.Enabled = enable;
+            sidebar.Enabled = enable;
             tabControl.Enabled = enable;
             treeView.Enabled = enable;
             listView.Enabled = enable;
