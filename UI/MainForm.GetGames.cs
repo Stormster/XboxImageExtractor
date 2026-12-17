@@ -648,7 +648,8 @@ namespace XboxImageExtractor.UI
             }
         }
 
-        private static bool NeedsDiscConfirmation(string slug) => true;
+        // Xbox 360 (Digital) has no discs, so its pages may have no "Discs:" filter bar; only the disc systems are checked
+        private static bool NeedsDiscConfirmation(string slug) => slug == "Xbox360" || slug == "Xbox";
 
         // "Continuing in N s..." while Vimm's slow-down time runs out; cancellable
         private async Task WaitOutSlowDownAsync(TimeSpan wait, CancellationToken ct)
