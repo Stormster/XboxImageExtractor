@@ -19,8 +19,8 @@ Works on Windows 10 and 11 (64-bit).
 | **Xbox 360 ISO** | Open an Xbox 360 ISO, browse its files, and extract a single file, a folder or the whole game. |
 | **Original Xbox ISO** | The same, for original Xbox ISOs. |
 | **Title ID** | Read the Title ID and Media ID from an Xbox 360 game (for example, Halo 3 is `4D5307E6`). |
-| **Get Games** | Search Vimm's Lair for Xbox and Xbox 360 games and download them, with pause, resume and cancel. |
-| **My Downloads** | See the games you downloaded with the app, then unpack one and open it in the right tab with one click. |
+| **Get Games** | Find Xbox, Xbox 360 and Xbox 360 digital titles (including DLC) on Vimm's Lair, filter by system and region, and open a game's page in your browser to download it. |
+| **My Downloads** | Add archives you downloaded (or drag them onto the window), then unpack one and open it in the right tab with one click. |
 | **Softmod USB** | Set up a USB stick for BadUpdate, the exploit that runs homebrew on an unmodded Xbox 360, with the console steps on screen. |
 
 It can also:
@@ -31,21 +31,22 @@ It can also:
 
 Large ISOs extract quickly, and any extract can be stopped with **Cancel** in the status bar.
 
-**Shortcuts:** click a column header to sort · double-click a folder to open it, or a game in Get Games to download it · drag an `.iso` onto the window to open it in the right tab · **Ctrl+O** open · **Ctrl+W** close the image · **F5** refresh the current list. The app remembers its window size and the folders you last used.
+**Shortcuts:** click a column header to sort · double-click a folder to open it, or a game in Get Games to open its page on Vimm's Lair · drag an `.iso` onto the window to open it in the right tab · **Ctrl+O** open · **Ctrl+W** close the image · **F5** refresh the current list. The app remembers its window size and the folders you last used.
 
 ## Quick start
 
 1. **Open a game:** use **File → Open ISO Image…**, or drag the `.iso` onto the window.
 2. **Extract:** right-click a file or folder, choose **Extract…**, then pick where to save it.
-3. **Download a game** (optional): in **Get Games**, type a name, then double-click a result. The **Downloads** button shows progress. Files go to your `Downloads` folder.
-4. **Unpack a download:** open **My Downloads** and click **Extract & Load ISO**.
+3. **Find a game** (optional): in **Get Games**, type a name, then double-click a result to open its page on Vimm's Lair and download it in your browser.
+4. **Unpack a download:** drag the `.7z`, `.zip` or `.rar` onto the window (or use **Add file…** in **My Downloads**), then click **Unpack and open**.
 
 ## Before you use it
 
 - **Formatting erases the USB stick.** The softmod tab lists only removable drives and asks before formatting, but check the drive letter anyway. Formatting needs administrator rights.
 - **The softmod files aren't part of this app.** The app downloads them (about 300 MB) from the original author's GitHub when you click the button. They run on the Xbox, not on your PC. BadUpdate doesn't stay installed, so the console steps are repeated after each restart. The on-screen steps follow BadUpdate's published guide; this fork hasn't tested them on a console.
-- **Only download games you own.** The downloader uses Vimm's Lair. Whether downloading a game is legal where you live is up to you to check.
-- **What the app connects to:** only Vimm's Lair (when you search, press **Browse full list**, or download) and GitHub (when you make a softmod USB). Opening a tab never connects to anything, and nothing runs in the background.
+- **Only download games you own.** Get Games finds games on Vimm's Lair; the download itself happens on Vimm's site in your browser. Whether downloading a game is legal where you live is up to you to check.
+- **Get Games is gentle with Vimm's Lair.** It sends one request at a time, at least 2 seconds apart, and waits when Vimm asks it to slow down. A full list loads once (a few minutes) and is saved on your PC, so later searches don't contact Vimm at all. Without a Vimm account only the first disc of multi-disc games is listed; the game's page shows every disc.
+- **What the app connects to:** only Vimm's Lair (when you search without a saved list, or press **Browse full list**) and GitHub (when you make a softmod USB). Opening a tab never connects to anything, and nothing runs in the background.
 - **Running as administrator turns off drag-and-drop.** Formatting a USB stick and reading a disc directly need administrator rights, but Windows doesn't let you drag files from Explorer into a program running as administrator. Use **File → Open ISO Image…** instead.
 
 ## Changes in this fork
@@ -57,20 +58,19 @@ Large ISOs extract quickly, and any extract can be stopped with **Cancel** in th
 - USB formatting checks the stick again just before erasing it (same serial number and size), names it clearly in the warning, defaults to **No**, and never formats the drive the app runs from. exFAT sticks are now correctly offered FAT32 formatting.
 - Files from an ISO, an archive or a download can't be written outside the folder you chose, whatever names they contain.
 - A damaged ISO can no longer crash the app.
-- Downloads never overwrite an existing file, and an interrupted download is never treated as finished.
-- Closing the app during a burn, format or softmod install is refused. Closing during a download or extract cancels it cleanly first.
+- Closing the app during a burn, format or softmod install is refused. Closing during an extract cancels it cleanly first.
 
 **Fixes and polish**
 
 - The Title ID and Media ID were swapped. They're now correct.
 - Extract and Burn work on the Classic Xbox tab without an Xbox 360 ISO open.
 - Extract can be cancelled. Burning lets you pick the drive and checks the disc and free space first.
-- Download Pause and Cancel keep working while another job runs, and there's one clear "complete" message.
 - Errors are explained in plain words, and every message is in English.
 - Drag-and-drop, keyboard shortcuts, remembered window size and folders.
 - Help → About replaces the About Me tab.
 - Clearer screens (v1.3.1): plain tab names, a file list with sizes and types, sortable columns, no layout cut off at the window edge, errors shown in place with Retry, and a progress bar only while something runs.
 - Get Games no longer downloads the whole game list as soon as you open the tab.
+- Get Games works with Vimm's Lair as it is now (v1.3.2): search works again, requests are spaced out, lists are saved, and Xbox 360 digital titles are included. Vimm now asks for a human check before a game's page, so the in-app downloader was replaced by **Open on Vimm's Lair**.
 - Runs on .NET 10, the current long-term version of .NET.
 
 ## Building from source
