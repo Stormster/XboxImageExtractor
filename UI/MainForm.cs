@@ -64,7 +64,7 @@ namespace XboxImageExtractor.UI
         private bool _isDownloading = false;
         private System.Windows.Forms.Timer _hidePanelTimer; // hides the download panel 15 s after a download ends
         private int _busyCount;     // long jobs in progress (extract, burn, format, softmod)
-        private int _criticalCount; // of those, jobs that must never be cut off (burn, format)
+        private int _criticalCount; // of those, jobs that must never be cut off (burn, format, softmod install)
         private bool _gamesLoaded = false;
         private System.Windows.Forms.Timer _searchDebounceTimer;
         private CancellationTokenSource _searchCts;
@@ -1035,7 +1035,7 @@ namespace XboxImageExtractor.UI
                 return;
             }
 
-            BeginBusy(false);
+            BeginBusy(true); // the whole install (format, download, copy) must not be cut off
             try
             {
                 // Decide from the drive itself: exFAT or FAT16 must be reformatted too
@@ -1068,9 +1068,7 @@ namespace XboxImageExtractor.UI
                         var formatProgress = new Progress<ExtractionProgress>(p => currentFileNameLabel.Text = p.CurrentFileName);
                         btnInstallSoftmod.Enabled = false;
                         bool result;
-                        BeginBusy(true);
-                        try { result = await SoftmodInstaller.FormatDriveToFat32Async(driveLetter, formatProgress); }
-                        finally { EndBusy(true); }
+                        result = await SoftmodInstaller.FormatDriveToFat32Async(driveLetter, formatProgress);
                         if (!result)
                         {
                             MessageBox.Show("Formatting failed or was interrupted by the system.", "FAT32 Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
@@ -1113,7 +1111,7 @@ namespace XboxImageExtractor.UI
             finally
             {
                 btnInstallSoftmod.Enabled = true;
-                EndBusy(false);
+                EndBusy(true);
             }
         }
 
@@ -1581,7 +1579,7 @@ namespace XboxImageExtractor.UI
             {
                 e.Cancel = true;
                 _closeConfirmed = false;
-                MessageBox.Show("A burn or format is still running. Closing now could damage the disc or the drive. Please wait until it finishes.", "Operation In Progress", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show("A burn, format or USB softmod install is still running. Closing now could damage the disc or the drive. Please wait until it finishes.", "Operation In Progress", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
             else if (_closeWaiting)
             {
