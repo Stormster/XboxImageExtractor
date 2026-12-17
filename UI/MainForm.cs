@@ -1266,6 +1266,9 @@ namespace XboxImageExtractor.UI
             var cts = _browseCts = new CancellationTokenSource();
             var ct = cts.Token;
             btnLoadGameList.Text = "Cancel";
+            _searchDebounceTimer.Stop();
+            _searchCts?.Cancel();
+            txtSearchGames.Clear(); // the full list is shown, not a search (an empty box starts no search)
             lvGames.Items.Clear();
             _allGames.Clear();
             SetGamesInfo("Loading the full list...");
@@ -1305,6 +1308,7 @@ namespace XboxImageExtractor.UI
             }
             finally
             {
+                if (!IsDisposed) FilterGameList(); // show what was loaded (batches only redraw while the box is empty); _browseCts is still set, so the message above stays
                 _browseCts = null;
                 cts.Dispose();
                 if (!IsDisposed)
