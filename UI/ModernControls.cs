@@ -419,6 +419,59 @@ namespace XboxImageExtractor.UI
         }
     }
 
+    // One line in a list of links (Recent games): a title and a muted detail, highlighted on hover
+    internal sealed class ListRow : PaintedButton
+    {
+        public string Title { get; }
+        public string Detail { get; }
+        private readonly Font _titleFont = new Font("Segoe UI", 9.5f);
+        private Font? _iconFont;
+
+        public ListRow(string title, string detail)
+        {
+            Title = title;
+            Detail = detail;
+            Text = title;
+            AccessibleDescription = detail;
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.Clear(ParentBack);
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            Color back = ParentBack;
+            if (Enabled && (Hover || Focused))
+            {
+                back = Pressed ? Theme.ButtonPressed : Color.FromArgb(0xEE, 0xEE, 0xEE);
+                using var path = Theme.RoundedRect(new RectangleF(0, 0, Width - 1, Height - 1), Dp(4));
+                using var brush = new SolidBrush(back);
+                g.FillPath(brush, path);
+            }
+            int x = Dp(10);
+            _iconFont ??= Theme.IconFont(11f);
+            if (_iconFont != null)
+            {
+                TextRenderer.DrawText(g, Theme.GlyphDisc, _iconFont, new Rectangle(x, 0, Dp(20), Height), Enabled ? Theme.MutedText : Theme.DisabledText, back,
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+                x += Dp(30);
+            }
+            var flags = TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine;
+            int titleW = Math.Min(TextRenderer.MeasureText(g, Title, _titleFont, Size.Empty, flags).Width, (int)((Width - x) * 0.6));
+            TextRenderer.DrawText(g, Title, _titleFont, new Rectangle(x, 0, titleW, Height), Enabled ? Theme.Text : Theme.DisabledText, back, flags | TextFormatFlags.EndEllipsis);
+            int dx = x + titleW + Dp(12);
+            if (dx < Width - Dp(40))
+                TextRenderer.DrawText(g, Detail, Font, new Rectangle(dx, 0, Width - dx - Dp(10), Height), Enabled ? Theme.MutedText : Theme.DisabledText, back,
+                    flags | TextFormatFlags.PathEllipsis);
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) { _titleFont.Dispose(); _iconFont?.Dispose(); }
+            base.Dispose(disposing);
+        }
+    }
+
     // Small rounded label, e.g. "Xbox 360"
     internal sealed class PillLabel : Control
     {

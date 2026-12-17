@@ -14,6 +14,7 @@ namespace XboxImageExtractor.UI
         public bool Maximized { get; set; }
         public string? LastOpenFolder { get; set; }
         public string? LastExtractFolder { get; set; }
+        public System.Collections.Generic.List<string> RecentFiles { get; set; } = new(); // Home page: last opened ISOs, newest first
         public Core.VimmFilterOptions VimmOptions { get; set; } = new Core.VimmFilterOptions(); // Get Games: which games Vimm's full list includes
 
         private static string FilePath => Path.Combine(
@@ -26,7 +27,7 @@ namespace XboxImageExtractor.UI
             try
             {
                 var loaded = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(FilePath));
-                if (loaded != null) { loaded.VimmOptions ??= new Core.VimmFilterOptions(); return loaded; }
+                if (loaded != null) { loaded.VimmOptions ??= new Core.VimmFilterOptions(); loaded.RecentFiles ??= new(); return loaded; }
             }
             catch (Exception) { }
             return new AppSettings();

@@ -26,6 +26,8 @@ namespace XboxImageExtractor.UI
         private TabControl tabControl;
         private TabPage tab360;
         private TabPage tabClassic;
+        private TabPage tabGetGames;
+        private TabPage tabSoftmod;
         private readonly Dictionary<ListView, ColumnHeader[]> _techColumns = new(); // Attributes and Absolute Offset, shown on request
         private ToolStripMenuItem techColumnsMenuItem;
         private readonly Dictionary<ListView, ListViewSorter> _sorters = new();
@@ -225,7 +227,7 @@ namespace XboxImageExtractor.UI
             tabGod.Controls.Add(btnGodTest);
             tabGod.Controls.Add(lblGodStatus);
 
-            var tabSoftmod = new TabPage("Softmod USB");
+            tabSoftmod = new TabPage("Softmod USB");
             var lblDrives = new Label { Text = "USB stick:", AutoSize = true };
             cbUsbDrives = new ComboBox { Width = 310, DropDownStyle = ComboBoxStyle.DropDownList };
             cbUsbDrives.DropDown += (s, e) => RefreshUsbDrives();
@@ -266,16 +268,17 @@ namespace XboxImageExtractor.UI
             RefreshUsbDrives();
 
             // === TAB 5: GAME DOWNLOADER ===
-            var tabDownloader = BuildGetGamesTab();
+            tabGetGames = BuildGetGamesTab();
             
             // === TAB 7: MY DOWNLOADS === (built in MainForm.MyDownloads.cs)
             var tabMyDownloads = BuildMyDownloadsTab();
 
+            tabControl.TabPages.Add(BuildHomeTab());
             tabControl.TabPages.Add(tab360);
             tabControl.TabPages.Add(tabClassic);
             tabControl.TabPages.Add(tabGod);
             tabControl.TabPages.Add(tabSoftmod);
-            tabControl.TabPages.Add(tabDownloader);
+            tabControl.TabPages.Add(tabGetGames);
             tabControl.TabPages.Add(tabMyDownloads);
             foreach (TabPage page in tabControl.TabPages)
             {
@@ -339,25 +342,14 @@ namespace XboxImageExtractor.UI
             }
         }
 
-        private async void OpenIsoMenuItem_Click(object sender, EventArgs e)
-        {
-            using (var ofd = new OpenFileDialog())
-            {
-                ofd.Filter = "Xbox ISO Images (*.iso)|*.iso|All Files (*.*)|*.*";
-                ofd.InitialDirectory = ExistingDir(_settings.LastOpenFolder);
-                if (ofd.ShowDialog() == DialogResult.OK)
-                {
-                    RememberOpenFolder(ofd.FileName);
-                    await OpenIsoFileAsync(ofd.FileName);
-                }
-            }
-        }
+        private async void OpenIsoMenuItem_Click(object sender, EventArgs e) => await OpenGameFromDialogAsync();
 
         // Opens an ISO in the right tab: Classic Xbox if it has the XISO marker, Xbox 360 otherwise
         // (the same test My Downloads uses). Used by File > Open and by drag and drop.
-        private async Task OpenIsoFileAsync(string path)
+        // Returns true only if the ISO opened.
+        private async Task<bool> OpenIsoFileAsync(string path)
         {
-            if (_openingImage || _busyCount > 0 || _closeWaiting || _closeConfirmed) return;
+            if (_openingImage || _busyCount > 0 || _closeWaiting || _closeConfirmed) return false;
             _openingImage = true;
             try
             {
@@ -365,12 +357,12 @@ namespace XboxImageExtractor.UI
                 if (classic)
                 {
                     tabControl.SelectedTab = tabClassic;
-                    await LoadClassicIsoAsync(path);
+                    return await LoadClassicIsoAsync(path);
                 }
                 else
                 {
                     tabControl.SelectedTab = tab360;
-                    await LoadIsoAsync(path);
+                    return await LoadIsoAsync(path);
                 }
             }
             finally { _openingImage = false; }
@@ -396,6 +388,7 @@ namespace XboxImageExtractor.UI
             c.AllowDrop = true;
             c.DragEnter += OnFileDragEnter;
             c.DragDrop += OnFileDrop;
+            c.ControlAdded += (s, e) => { if (e.Control != null) EnableFileDrop(e.Control); }; // controls made later (Recent rows) too
             foreach (Control child in c.Controls) EnableFileDrop(child);
         }
 
@@ -532,6 +525,7 @@ namespace XboxImageExtractor.UI
                 string displayName = filePath.StartsWith(@"\\.\") ? filePath.Substring(4) + " (Optical Drive)" : Path.GetFileName(filePath);
                 this.Text = $"{displayName} - Xbox Image Extractor";
                 currentFileNameLabel.Text = "";
+                AddRecentFile(filePath);
                 return true;
             }
             catch (Exception ex)
@@ -571,6 +565,7 @@ namespace XboxImageExtractor.UI
                 treeViewClassic.SelectedNode = rootNode; // show the top folder's files right away
                 currentFileNameLabel.Text = "";
                 UpdateImageMenus();
+                AddRecentFile(filePath);
                 return true;
             }
             catch (Exception ex)
@@ -1058,7 +1053,16 @@ namespace XboxImageExtractor.UI
         {
             var (targetEntry, archive) = GetSelection();
             if (targetEntry == null || archive == null) return;
-            
+            await BurnEntryAsync(targetEntry, archive);
+        }
+
+        // The open game, for the Home page's burn task
+        private GdfxArchive? CurrentArchiveForBurn() => tabControl.SelectedTab == tabClassic ? _currentClassicArchive : _currentArchive;
+
+        // Burns a folder of the open game (the top folder = the whole game) to a blank disc
+        private async Task BurnEntryAsync(GdfxEntry targetEntry, GdfxArchive archive)
+        {
+            if (_openingImage || _busyCount > 0 || _closeWaiting || _closeConfirmed) return;
             if (!targetEntry.IsDirectory)
             {
                 MessageBox.Show("You must select a directory (e.g. the root) to burn to a new disc. Individual files cannot be burned.", "Info", MessageBoxButtons.OK, MessageBoxIcon.Information);
