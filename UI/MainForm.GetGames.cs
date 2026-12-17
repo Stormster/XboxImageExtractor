@@ -175,6 +175,10 @@ namespace XboxImageExtractor.UI
             };
 
             tab.Padding = new Padding(10);
+            // The note wraps at the tab's width instead of running off the edge
+            void FitDiscNote() => lblDiscNote.MaximumSize = new Size(Math.Max(100, tab.ClientSize.Width - tab.Padding.Horizontal), 0);
+            tab.Resize += (s, e) => FitDiscNote();
+            FitDiscNote();
             LoadSavedLists(); // from disk, no network
             tab.Controls.Add(lvGames);
             tab.Controls.Add(lblDiscNote);
