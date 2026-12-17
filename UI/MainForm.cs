@@ -1908,7 +1908,7 @@ namespace XboxImageExtractor.UI
                 }
                 if (string.Equals(drive.DriveFormat, "FAT32", StringComparison.OrdinalIgnoreCase) && MaxFileSize(entry) >= 4L * 1024 * 1024 * 1024)
                 {
-                    MessageBox.Show($"Drive {drive.Name} is formatted as FAT32, which can't hold a single file of 4 GB or more, and this game has one.\n\nUse a drive formatted as exFAT or NTFS, or extract to a folder on your PC instead.", "File Too Big for FAT32", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    MessageBox.Show($"Drive {drive.Name} is formatted as FAT32, and FAT32 USB sticks can't hold files of 4 GB or more. This game has one.\n\nExtract it to a folder on your PC instead, then move it to the console another way (for example over the network with FTP, or with a hard-drive tool).", "File Too Big for FAT32", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     return false;
                 }
             }
