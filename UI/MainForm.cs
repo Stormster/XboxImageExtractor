@@ -256,7 +256,7 @@ namespace XboxImageExtractor.UI
             btnRefreshUsb = new Button { Text = "Refresh", Width = 100, Height = 28 };
             btnRefreshUsb.Click += (s, e) => RefreshUsbDrives((cbUsbDrives.SelectedItem as UsbDriveItem)?.Name);
             
-            btnInstallSoftmod = new Button { Text = "Copy BadUpdate to USB stick", Width = 310, Height = 45, Margin = new Padding(3, 12, 3, 3) };
+            btnInstallSoftmod = new Button { Text = "Copy softmod files to USB stick", Width = 310, Height = 45, Margin = new Padding(3, 12, 3, 3) };
             btnInstallSoftmod.Click += BtnInstallSoftmod_Click;
 
             var rtbInstructions = new RichTextBox
@@ -1089,7 +1089,7 @@ namespace XboxImageExtractor.UI
             void Text(string text) => Add(text, normal);
 
             Heading("What this does");
-            Text("Copies the BadUpdate files from a release on the original author's GitHub page (the author of this app) to a USB stick. The stick must be FAT32; if it isn't, the app offers to format it first and asks before it erases anything.\n");
+            Text("Downloads the softmod package (about 300 MB) from the original app author's GitHub release and copies it to a USB stick. It uses BadUpdate, an exploit for unmodded consoles. The stick must be FAT32; if it isn't, the app offers to format it first and asks before it erases anything.\n");
             Heading("On the console");
             Text("1. Plug the USB stick into the Xbox 360.");
             Text("2. Start Rock Band Blitz. The trial version works.");
