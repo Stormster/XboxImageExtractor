@@ -123,6 +123,12 @@ namespace XboxImageExtractor.UI
     {
         private const int TCM_ADJUSTRECT = 0x1328;
 
+        public PageHost()
+        {
+            // The pages cover the whole control, so skipping the background erase only cuts flicker
+            SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint, true);
+        }
+
         protected override void WndProc(ref Message m)
         {
             // Report the whole control as the page area, so no tabs or border are drawn
@@ -132,6 +138,16 @@ namespace XboxImageExtractor.UI
                 return;
             }
             base.WndProc(ref m);
+        }
+    }
+
+    // A panel drawn through a back buffer, so scrolling and resizing don't flicker
+    internal sealed class BufferedPanel : Panel
+    {
+        public BufferedPanel()
+        {
+            DoubleBuffered = true;
+            ResizeRedraw = true;
         }
     }
 

@@ -14,7 +14,7 @@ namespace XboxImageExtractor.UI
         private const int MaxRecentFiles = 8;
 
         private TabPage tabHome;
-        private Panel homeScroll;
+        private BufferedPanel homeScroll;
         private Label lblHomeTitle;
         private TaskCard[] _homeCards = Array.Empty<TaskCard>();
         private DropZone homeDropZone;
@@ -27,7 +27,7 @@ namespace XboxImageExtractor.UI
         private TabPage BuildHomeTab()
         {
             tabHome = new TabPage("Home");
-            homeScroll = new Panel { Dock = DockStyle.Fill, AutoScroll = true, BackColor = Theme.HomeBack };
+            homeScroll = new BufferedPanel { Dock = DockStyle.Fill, AutoScroll = true, BackColor = Theme.HomeBack };
 
             lblHomeTitle = new Label
             {
