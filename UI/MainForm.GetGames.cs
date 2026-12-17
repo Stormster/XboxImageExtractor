@@ -143,15 +143,19 @@ namespace XboxImageExtractor.UI
 
             // Controls sit in a top bar; the list fills the rest, so nothing falls off the tab
             var pnlGamesTop = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = true };
-            pnlGamesTop.Controls.Add(lblFilter);
-            pnlGamesTop.Controls.Add(cbSystemFilter);
-            pnlGamesTop.Controls.Add(lblRegion);
-            pnlGamesTop.Controls.Add(cbRegionFilter);
-            pnlGamesTop.Controls.Add(chkIncludeWorld);
-            pnlGamesTop.Controls.Add(lblSearch);
-            pnlGamesTop.Controls.Add(txtSearchGames);
-            pnlGamesTop.Controls.Add(btnLoadGameList);
-            pnlGamesTop.Controls.Add(btnOpenOnVimm);
+            // Each label stays with its control when the bar wraps; search comes first
+            static FlowLayoutPanel Group(params Control[] items)
+            {
+                var g = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false, Margin = new Padding(0) };
+                g.Controls.AddRange(items);
+                return g;
+            }
+            lblSearch.Margin = new Padding(3, 8, 3, 3);
+            lblFilter.Margin = new Padding(15, 8, 3, 3);
+            pnlGamesTop.Controls.Add(Group(lblSearch, txtSearchGames));
+            pnlGamesTop.Controls.Add(Group(btnLoadGameList, btnOpenOnVimm));
+            pnlGamesTop.Controls.Add(Group(lblFilter, cbSystemFilter));
+            pnlGamesTop.Controls.Add(Group(lblRegion, cbRegionFilter, chkIncludeWorld));
             lblListSaved = new Label { AutoSize = true, MaximumSize = new Size(640, 0), Margin = new Padding(15, 8, 3, 3), ForeColor = SystemColors.GrayText };
             pnlGamesTop.Controls.Add(lblListSaved);
 
