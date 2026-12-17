@@ -379,7 +379,7 @@ namespace XboxImageExtractor.UI
             FilterGameList();
             SetGamesInfo($"This loads about {total} pages from Vimm's Lair, {EstimateText(total)}.");
 
-            int page = 0, failedPages = 0, slowDowns = 0, savedSystems = 0;
+            int page = 0, failedPages = 0, slowDowns = 0, savedSystems = 0, failedInARow = 0;
             try
             {
                 foreach (var slug in slugs)
@@ -396,6 +396,7 @@ namespace XboxImageExtractor.UI
                             {
                                 list.AddRange(await VimmScraper.FetchLetterAsync(section, slug, ct));
                                 slowDowns = 0;
+                                failedInARow = 0;
                                 break;
                             }
                             catch (VimmRateLimitedException ex)
@@ -407,6 +408,8 @@ namespace XboxImageExtractor.UI
                             catch (Exception ex) when (ex is not VimmBlockedException && !ct.IsCancellationRequested)
                             {
                                 failedHere++; // this page could not be read; carry on with the next
+                                // Three pages in a row failing means Vimm is down or blocking us: stop (keeps what loaded)
+                                if (++failedInARow >= 3) throw new HttpRequestException("Three pages in a row could not be loaded.");
                                 break;
                             }
                         }
