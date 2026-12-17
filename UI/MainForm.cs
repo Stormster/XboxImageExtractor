@@ -91,7 +91,8 @@ namespace XboxImageExtractor.UI
 
         private void InitializeComponent()
         {
-            this.Text = "Xbox Image Extractor by Dromex (GDFX/XISO)";
+            this.Text = "Xbox Image Extractor";
+            this.Icon = AppIcon.Load();
             this.Width = 1000;
             this.Height = 650;
             this.MinimumSize = new Size(800, 500);
@@ -516,7 +517,7 @@ namespace XboxImageExtractor.UI
                 UpdateImageMenus();
                 
                 string displayName = filePath.StartsWith(@"\\.\") ? filePath.Substring(4) + " (Optical Drive)" : Path.GetFileName(filePath);
-                this.Text = $"Xbox Image Extractor by Dromex - {displayName}";
+                this.Text = $"{displayName} - Xbox Image Extractor";
                 currentFileNameLabel.Text = "";
                 return true;
             }
@@ -894,7 +895,7 @@ namespace XboxImageExtractor.UI
             
             UpdateImageMenus();
             
-            this.Text = "Xbox Image Extractor by Dromex (GDFX/XISO)";
+            this.Text = "Xbox Image Extractor";
             currentFileNameLabel.Text = "";
             ResetProgressBars();
         }
