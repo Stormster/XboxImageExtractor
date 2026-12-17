@@ -47,6 +47,7 @@ namespace XboxImageExtractor.UI
         private Button btnLoadGameList;
         private Button btnDownloadGame;
         private Button btnDownloadsMenu;
+        private readonly ToolTip _tips = new ToolTip();
         private Button btnPauseDownload;
         private Button btnCancelDownload;
         private Panel pnlDownloadNotification;
@@ -353,19 +354,15 @@ namespace XboxImageExtractor.UI
             btnDownloadGame = new Button { Text = "Download Selected", Location = new Point(690, 12), Width = 140, Height = 28, Enabled = false };
             btnDownloadGame.Click += BtnDownloadGame_Click;
 
-            // Chrome-style Download Icon Button
+            // Shows or hides the download progress panel; the count appears while a download runs
             btnDownloadsMenu = new Button 
             { 
-                Text = "⏬", 
-                Font = new Font("Segoe UI", 12, FontStyle.Bold),
-                Location = new Point(850, 10), 
-                Width = 36, 
-                Height = 36, 
-                FlatStyle = FlatStyle.Flat,
-                Anchor = AnchorStyles.Top | AnchorStyles.Right,
-                Cursor = Cursors.Hand
+                Text = "Downloads", 
+                Location = new Point(850, 12), 
+                Size = new Size(110, 28), // fixed, so "Downloads (1)" fits
+                Anchor = AnchorStyles.Top | AnchorStyles.Right
             };
-            btnDownloadsMenu.FlatAppearance.BorderSize = 0;
+            _tips.SetToolTip(btnDownloadsMenu, "Show or hide the download progress");
             btnDownloadsMenu.Click += (s, e) => { pnlDownloadNotification.Visible = !pnlDownloadNotification.Visible; };
             
             lvGames = new ListView 
@@ -454,7 +451,7 @@ namespace XboxImageExtractor.UI
             pnlGamesTop.Controls.Add(btnDownloadGame);
             pnlGamesTop.Controls.Add(btnDownloadsMenu);
             pnlGamesTop.Resize += (s, e) => {
-                btnDownloadsMenu.Location = new Point(pnlGamesTop.ClientSize.Width - 50, 7);
+                btnDownloadsMenu.Location = new Point(pnlGamesTop.ClientSize.Width - btnDownloadsMenu.Width - 5, 12);
             };
             lblGamesInfo = new Label { AutoSize = true, Margin = new Padding(3, 6, 3, 3), Text = EmptyGamesText };
             btnGamesRetry = new Button { Text = "Retry", AutoSize = true, Visible = false };
@@ -510,6 +507,7 @@ namespace XboxImageExtractor.UI
             };
 
             btnRefreshDownloads = new Button { Text = "Refresh", AutoSize = true, MinimumSize = new Size(90, 28) };
+            _tips.SetToolTip(btnRefreshDownloads, "Reload the list of downloaded games (F5)");
             btnRefreshDownloads.Click += (s, e) =>
             {
                 dgvDownloads.Rows.Clear();
@@ -1282,6 +1280,7 @@ namespace XboxImageExtractor.UI
             if (_busyCount > 0 || _closeWaiting || _closeConfirmed) return; // window is locked for another job
             if (lvGames.SelectedItems.Count == 0) return;
             _isDownloading = true;
+            UpdateDownloadsButton();
             _hidePanelTimer.Stop(); // a new download keeps its panel open
             
             var game = (VimmGame)lvGames.SelectedItems[0].Tag;
@@ -1331,6 +1330,7 @@ namespace XboxImageExtractor.UI
                 _isDownloading = false;
                 if (!IsDisposed)
                 {
+                    UpdateDownloadsButton();
                     btnDownloadGame.Enabled = lvGames.SelectedItems.Count > 0;
                     btnPauseDownload.Enabled = false;
                     btnCancelDownload.Enabled = false;
@@ -1339,6 +1339,11 @@ namespace XboxImageExtractor.UI
                     _hidePanelTimer.Start(); // auto-hide after 15 seconds; a new download stops it
                 }
             }
+        }
+
+        private void UpdateDownloadsButton()
+        {
+            btnDownloadsMenu.Text = _isDownloading ? "Downloads (1)" : "Downloads";
         }
 
         // Close Image closes the image on the visible ISO tab
