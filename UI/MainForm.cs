@@ -123,6 +123,12 @@ namespace XboxImageExtractor.UI
             fileMenu.DropDownItems.Add(exitMenuItem);
             menuStrip.Items.Add(fileMenu);
 
+            var helpMenu = new ToolStripMenuItem("Help");
+            var aboutMenuItem = new ToolStripMenuItem("About...");
+            aboutMenuItem.Click += (s, e) => { using var about = new AboutDialog(); about.ShowDialog(this); };
+            helpMenu.DropDownItems.Add(aboutMenuItem);
+            menuStrip.Items.Add(helpMenu);
+
             // Context Menu
             itemContextMenu = new ContextMenuStrip();
             extractMenuItem = new ToolStripMenuItem("Extract...");
@@ -448,23 +454,6 @@ namespace XboxImageExtractor.UI
                     btnLoadGameList.PerformClick();
                 }
             };
-            // === TAB 6: ABOUT ME ===
-            var tabAbout = new TabPage("About Me");
-            var lblTitle = new Label { Text = "Xbox Image Extractor (GDFX/XISO)", Font = new Font("Segoe UI", 16, FontStyle.Bold), AutoSize = true, Location = new Point(20, 20) };
-            var lblCreator = new Label { Text = "Created by: Dromex", Font = new Font("Segoe UI", 12), AutoSize = true, Location = new Point(20, 60) };
-            var lblIgTitle = new Label { Text = "Follow me on Instagram:", Font = new Font("Segoe UI", 12), AutoSize = true, Location = new Point(20, 100) };
-            
-            var linkIg = new LinkLabel { Text = "@dromex__", Font = new Font("Segoe UI", 12, FontStyle.Bold), AutoSize = true, Location = new Point(190, 100) };
-            linkIg.LinkClicked += (s, e) => Process.Start(new ProcessStartInfo("https://www.instagram.com/dromex__/") { UseShellExecute = true });
-            
-            var lblThanks = new Label { Text = "Thank you for using my tool to preserve Xbox history!", Font = new Font("Segoe UI", 10, FontStyle.Italic), AutoSize = true, Location = new Point(20, 150) };
-            
-            tabAbout.Controls.Add(lblTitle);
-            tabAbout.Controls.Add(lblCreator);
-            tabAbout.Controls.Add(lblIgTitle);
-            tabAbout.Controls.Add(linkIg);
-            tabAbout.Controls.Add(lblThanks);
-
             // === TAB 7: MY DOWNLOADS ===
             var tabMyDownloads = new TabPage("My Downloads");
 
@@ -616,7 +605,6 @@ namespace XboxImageExtractor.UI
             tabControl.TabPages.Add(tabSoftmod);
             tabControl.TabPages.Add(tabDownloader);
             tabControl.TabPages.Add(tabMyDownloads);
-            tabControl.TabPages.Add(tabAbout);
 
             // Layout
             this.Controls.Add(tabControl);
