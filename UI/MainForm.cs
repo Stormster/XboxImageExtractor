@@ -759,19 +759,19 @@ namespace XboxImageExtractor.UI
                 new ColumnHeader { Text = "Absolute Offset", Width = 130 }
             };
             lv.ItemActivate += (s, e) => OpenFolderFromList(lv);
-            // Header click sorts: folders first by name, sizes and offsets as numbers
+            // Header click sorts by that column (sizes and offsets as numbers); folders always stay first
             _sorters[lv] = new ListViewSorter(lv, (item, col) =>
             {
                 if (item.Tag is not GdfxEntry entry) return item.Text;
                 return col switch
                 {
-                    0 => (entry.IsDirectory ? "0" : "1") + entry.Name.ToLowerInvariant(),
+                    0 => entry.Name.ToLowerInvariant(),
                     1 => entry.IsDirectory ? -1L : entry.Size,
                     3 => (long)entry.Attributes,
                     4 => entry.AbsoluteOffset,
                     _ => item.SubItems[col].Text
                 };
-            });
+            }, item => item.Tag is GdfxEntry { IsDirectory: true } ? 0 : 1);
         }
 
         private void SetTechnicalColumns(bool show)
@@ -815,7 +815,8 @@ namespace XboxImageExtractor.UI
         {
             lv.Items.Clear();
             lv.BeginUpdate();
-            foreach (var child in directory.Children)
+            // Folders first, then files, each by name (a header click sorts differently, still folders first)
+            foreach (var child in directory.Children.OrderBy(c => c.IsDirectory ? 0 : 1).ThenBy(c => c.Name, StringComparer.OrdinalIgnoreCase))
             {
                 string type = child.IsDirectory ? "Folder"
                     : Path.GetExtension(child.Name) is { Length: > 1 } ext ? ext.Substring(1).ToUpperInvariant() : "File";
