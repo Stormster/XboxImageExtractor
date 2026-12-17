@@ -718,8 +718,10 @@ namespace XboxImageExtractor.UI
                     : search.Length >= MinSearchChars && !IsCoveredBySavedList() && _allGames.Count == 0 && (_searchDebounceTimer.Enabled || _searchCts is { IsCancellationRequested: false }) ? $"Searching for '{search}'..."
                     : localSearch ? NoSavedMatchText
                     : "No games match.");
-            else if (lblGamesInfo.Text == NoSavedMatchText || lblGamesInfo.Text == "No games match.")
-                SetGamesInfo(string.Empty); // matches again: drop the stale "no match" line
+            else if (localSearch)
+                SetGamesInfo($"{shown.Count} match{(shown.Count == 1 ? "" : "es")} in your game list.");
+            else if (lblGamesInfo.Text == NoSavedMatchText || lblGamesInfo.Text == "No games match." || lblGamesInfo.Text == EmptyGamesText || lblGamesInfo.Text.EndsWith(" in your game list."))
+                SetGamesInfo(string.Empty); // matches again: drop the stale hint
         }
     }
 }
