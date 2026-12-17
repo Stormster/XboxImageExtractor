@@ -326,16 +326,8 @@ namespace XboxImageExtractor.UI
                     _openingImage = true; // same one-ISO-at-a-time guard as File > Open
                     try
                     {
-                        if (readyClassic)
-                        {
-                            tabControl.SelectedTab = tabClassic;
-                            loaded = await LoadClassicIsoAsync(readyIso);
-                        }
-                        else
-                        {
-                            tabControl.SelectedTab = tab360;
-                            loaded = await LoadIsoAsync(readyIso);
-                        }
+                        // Opens on the Game page (Xbox 360 or original Xbox alike)
+                        loaded = readyClassic ? await LoadClassicIsoAsync(readyIso) : await LoadIsoAsync(readyIso);
                     }
                     finally { _openingImage = false; }
                     // Success only if the ISO really loaded (a failed load already showed its error)
