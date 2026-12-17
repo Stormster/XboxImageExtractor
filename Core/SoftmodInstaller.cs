@@ -129,9 +129,27 @@ namespace XboxImageExtractor.Core
             string root = drive + "\\";
             string? systemRoot = Path.GetPathRoot(Environment.SystemDirectory);
             if (systemRoot != null && string.Equals(root, systemRoot, StringComparison.OrdinalIgnoreCase)) return false;
+            if (IsAppDrive(drive)) return false;
 
             var info = new DriveInfo(drive);
             return info.DriveType == DriveType.Removable;
+        }
+
+        // True if the app itself runs from this drive ("E:" or "E:\"): formatting it would erase the app.
+        internal static bool IsAppDrive(string drive) =>
+            IsAppDriveFor(drive, AppContext.BaseDirectory, Environment.ProcessPath);
+
+        internal static bool IsAppDriveFor(string drive, string? baseDirectory, string? processPath)
+        {
+            if (string.IsNullOrEmpty(drive)) return false;
+            string root = drive.EndsWith("\\") ? drive : drive + "\\";
+            foreach (var path in new[] { baseDirectory, processPath })
+            {
+                if (string.IsNullOrEmpty(path)) continue;
+                string? appRoot = Path.GetPathRoot(path);
+                if (appRoot != null && string.Equals(appRoot, root, StringComparison.OrdinalIgnoreCase)) return true;
+            }
+            return false;
         }
     }
 }
