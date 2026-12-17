@@ -88,11 +88,13 @@ namespace XboxImageExtractor.UI
         private ToolStripMenuItem burnMenuItem;
 
         private GdfxArchive _currentArchive;
+        private readonly AppSettings _settings = AppSettings.Load();
 
         public MainForm()
         {
             InitializeComponent();
             SetupEventHandlers();
+            ApplyWindowSettings();
         }
 
         private void InitializeComponent()
@@ -111,6 +113,8 @@ namespace XboxImageExtractor.UI
             exitMenuItem = new ToolStripMenuItem("Exit");
             
             closeIsoMenuItem.Enabled = false;
+            openIsoMenuItem.ShortcutKeys = Keys.Control | Keys.O;
+            closeIsoMenuItem.ShortcutKeys = Keys.Control | Keys.W;
 
             fileMenu.DropDownItems.Add(openIsoMenuItem);
             fileMenu.DropDownItems.Add(openDvdMenuItem);
@@ -620,12 +624,15 @@ namespace XboxImageExtractor.UI
             this.Controls.Add(statusStrip);
             this.Controls.Add(menuStrip);
             this.MainMenuStrip = menuStrip;
+
+            EnableFileDrop(this);
         }
 
         private void SetupEventHandlers()
         {
             openIsoMenuItem.Click += OpenIsoMenuItem_Click;
             closeIsoMenuItem.Click += CloseIsoMenuItem_Click;
+            tabControl.SelectedIndexChanged += (s, e) => UpdateImageMenus();
             exitMenuItem.Click += (s, e) => this.Close();
             
             openDvdMenuItem.DropDownOpening += OpenDvdMenuItem_DropDownOpening;
@@ -665,11 +672,129 @@ namespace XboxImageExtractor.UI
             using (var ofd = new OpenFileDialog())
             {
                 ofd.Filter = "Xbox ISO Images (*.iso)|*.iso|All Files (*.*)|*.*";
+                ofd.InitialDirectory = ExistingDir(_settings.LastOpenFolder);
                 if (ofd.ShowDialog() == DialogResult.OK)
                 {
-                    await LoadIsoAsync(ofd.FileName);
+                    RememberOpenFolder(ofd.FileName);
+                    await OpenIsoFileAsync(ofd.FileName);
                 }
             }
+        }
+
+        // Opens an ISO in the right tab: Classic Xbox if it has the XISO marker, Xbox 360 otherwise
+        // (the same test My Downloads uses). Used by File > Open and by drag and drop.
+        private async Task OpenIsoFileAsync(string path)
+        {
+            if (_busyCount > 0 || _closeWaiting || _closeConfirmed) return;
+            bool classic = await Task.Run(() => IsClassicIso(path));
+            if (classic)
+            {
+                tabControl.SelectedTab = tabClassic;
+                await LoadClassicIsoAsync(path);
+            }
+            else
+            {
+                tabControl.SelectedTab = tab360;
+                await LoadIsoAsync(path);
+            }
+        }
+
+        private static bool IsClassicIso(string path)
+        {
+            try
+            {
+                using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+                var buf = new byte[20];
+                fs.Seek(0x10000, SeekOrigin.Begin);
+                int read = fs.Read(buf, 0, buf.Length);
+                return read == buf.Length && System.Text.Encoding.ASCII.GetString(buf) == "MICROSOFT*XBOX*MEDIA";
+            }
+            catch (Exception) { return false; }
+        }
+
+        // ---- Drag and drop: drop an .iso anywhere on the window ----
+        private void EnableFileDrop(Control c)
+        {
+            if (c is TextBoxBase || c is ComboBox) return; // they keep their own text drops
+            c.AllowDrop = true;
+            c.DragEnter += OnFileDragEnter;
+            c.DragDrop += OnFileDrop;
+            foreach (Control child in c.Controls) EnableFileDrop(child);
+        }
+
+        private string? DroppedIso(DragEventArgs e)
+        {
+            if (_busyCount > 0 || _closeWaiting || _closeConfirmed) return null; // window is locked
+            if (e.Data?.GetData(DataFormats.FileDrop) is not string[] files) return null;
+            return files.FirstOrDefault(f => f.EndsWith(".iso", StringComparison.OrdinalIgnoreCase));
+        }
+
+        private void OnFileDragEnter(object? sender, DragEventArgs e)
+        {
+            e.Effect = DroppedIso(e) != null ? DragDropEffects.Copy : DragDropEffects.None;
+        }
+
+        private void OnFileDrop(object? sender, DragEventArgs e)
+        {
+            string? path = DroppedIso(e);
+            if (path == null) return;
+            RememberOpenFolder(path);
+            // Load after the drop has returned, so the file manager isn't kept waiting
+            BeginInvoke(new Action(async () => await OpenIsoFileAsync(path)));
+        }
+
+        // ---- Settings: last folders and window placement ----
+        private static string? ExistingDir(string? path)
+            => !string.IsNullOrEmpty(path) && Directory.Exists(path) ? path : null;
+
+        private void RememberOpenFolder(string filePath)
+        {
+            string? dir = Path.GetDirectoryName(filePath);
+            if (!string.IsNullOrEmpty(dir)) _settings.LastOpenFolder = dir;
+        }
+
+        private void ApplyWindowSettings()
+        {
+            if (_settings.Width >= MinimumSize.Width && _settings.Height >= MinimumSize.Height)
+            {
+                var saved = new Rectangle(_settings.Left, _settings.Top, _settings.Width, _settings.Height);
+                // Only use the saved spot if enough of the window would be on a connected screen
+                bool visible = Screen.AllScreens.Any(sc =>
+                {
+                    var inter = Rectangle.Intersect(sc.WorkingArea, saved);
+                    return inter.Width >= 100 && inter.Height >= 50;
+                });
+                if (visible)
+                {
+                    StartPosition = FormStartPosition.Manual;
+                    Bounds = saved;
+                }
+            }
+            if (_settings.Maximized) WindowState = FormWindowState.Maximized;
+        }
+
+        // F5 refreshes the list on the current tab, where there is one
+        protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+        {
+            if (keyData == Keys.F5)
+            {
+                RefreshCurrentList();
+                return true;
+            }
+            return base.ProcessCmdKey(ref msg, keyData);
+        }
+
+        private void RefreshCurrentList()
+        {
+            if (!menuStrip.Enabled || _busyCount > 0 || _closeWaiting || _closeConfirmed) return;
+            var tab = tabControl.SelectedTab;
+            if (tab == null) return;
+            if (tab == btnRefreshDownloads.Parent)
+                btnRefreshDownloads.PerformClick();
+            else if (tab == btnLoadGameList.Parent)
+                btnLoadGameList.PerformClick(); // does nothing while a fetch is already running
+            else if (tab == cbUsbDrives.Parent)
+                RefreshUsbDrives((cbUsbDrives.SelectedItem as UsbDriveItem)?.Name);
         }
 
         private async Task LoadRawDriveAsync(string drivePath)
@@ -710,9 +835,7 @@ namespace XboxImageExtractor.UI
                 statusSizeLabel.Text = $"Total Size: {FormatBytes(_currentArchive.TotalImageSize)}";
                 
                 
-                openIsoMenuItem.Enabled = false;
-                openDvdMenuItem.Enabled = false;
-                closeIsoMenuItem.Enabled = true;
+                UpdateImageMenus();
                 
                 string displayName = filePath.StartsWith(@"\\.\") ? filePath.Substring(4) + " (Optical Drive)" : Path.GetFileName(filePath);
                 this.Text = $"Xbox Image Extractor by Dromex - {displayName}";
@@ -755,6 +878,7 @@ namespace XboxImageExtractor.UI
                 btnLoadClassicIso.Visible = false;
                 splitContainerClassic.Visible = true;
                 currentFileNameLabel.Text = "Idle";
+                UpdateImageMenus();
                 return true;
             }
             catch (Exception ex)
@@ -776,8 +900,10 @@ namespace XboxImageExtractor.UI
             using (var ofd = new OpenFileDialog())
             {
                 ofd.Filter = "Original Xbox ISO Images (*.iso)|*.iso|All Files (*.*)|*.*";
+                ofd.InitialDirectory = ExistingDir(_settings.LastOpenFolder);
                 if (ofd.ShowDialog() == DialogResult.OK)
                 {
+                    RememberOpenFolder(ofd.FileName);
                     await LoadClassicIsoAsync(ofd.FileName); // shows its own error
                 }
             }
@@ -785,10 +911,11 @@ namespace XboxImageExtractor.UI
 
         private async void BtnGodTest_Click(object sender, EventArgs e)
         {
-            using (var ofd = new OpenFileDialog { Filter = "Xbox 360 ISO (*.iso)|*.iso|All Files (*.*)|*.*" })
+            using (var ofd = new OpenFileDialog { Filter = "Xbox 360 ISO (*.iso)|*.iso|All Files (*.*)|*.*", InitialDirectory = ExistingDir(_settings.LastOpenFolder) })
             {
                 if (ofd.ShowDialog() == DialogResult.OK)
                 {
+                    RememberOpenFolder(ofd.FileName);
                     try
                     {
                         var lbl = (Label)tabControl.TabPages[2].Controls["lblGodStatus"];
@@ -1135,9 +1262,34 @@ namespace XboxImageExtractor.UI
             }
         }
 
+        // Close Image closes the image on the visible ISO tab
         private void CloseIsoMenuItem_Click(object sender, EventArgs e)
         {
-            CloseCurrentIso();
+            if (tabControl.SelectedTab == tabClassic) CloseCurrentClassicIso();
+            else if (tabControl.SelectedTab == tab360) CloseCurrentIso();
+        }
+
+        private void UpdateImageMenus()
+        {
+            // Opening an image replaces the current one, so Open stays enabled
+            closeIsoMenuItem.Enabled = (tabControl.SelectedTab == tab360 && _currentArchive != null)
+                || (tabControl.SelectedTab == tabClassic && _currentClassicArchive != null);
+        }
+
+        private void CloseCurrentClassicIso()
+        {
+            _currentClassicArchive?.Dispose();
+            _currentClassicArchive = null;
+            treeViewClassic.Nodes.Clear();
+            listViewClassic.Items.Clear();
+            splitContainerClassic.Visible = false;
+            btnLoadClassicIso.Visible = true;
+            if (_currentArchive == null)
+            {
+                statusFilesLabel.Text = "Directories: 0  Files: 0";
+                statusSizeLabel.Text = "Total Size: 0 Bytes";
+            }
+            UpdateImageMenus();
         }
 
         private void CloseCurrentIso()
@@ -1151,9 +1303,7 @@ namespace XboxImageExtractor.UI
             treeView.Nodes.Clear();
             listView.Items.Clear();
             
-            openIsoMenuItem.Enabled = true;
-            openDvdMenuItem.Enabled = true;
-            closeIsoMenuItem.Enabled = false;
+            UpdateImageMenus();
             
             statusFilesLabel.Text = "Directories: 0  Files: 0";
             statusSizeLabel.Text = "Total Size: 0 Bytes";
@@ -1314,9 +1464,11 @@ namespace XboxImageExtractor.UI
             using (var fbd = new FolderBrowserDialog())
             {
                 fbd.Description = "Select a folder on your disk for the Xbox files:";
+                fbd.InitialDirectory = ExistingDir(_settings.LastExtractFolder) ?? "";
                 
                 if (fbd.ShowDialog() == DialogResult.OK)
                 {
+                    _settings.LastExtractFolder = fbd.SelectedPath;
                     BeginBusy(false);
                     try
                     {
@@ -1423,6 +1575,14 @@ namespace XboxImageExtractor.UI
 
         protected override void OnFormClosed(FormClosedEventArgs e)
         {
+            // Remember the window; use the restore size if it is maximised or minimised
+            var bounds = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
+            _settings.Left = bounds.Left;
+            _settings.Top = bounds.Top;
+            _settings.Width = bounds.Width;
+            _settings.Height = bounds.Height;
+            _settings.Maximized = WindowState == FormWindowState.Maximized;
+            _settings.Save();
             _hidePanelTimer?.Dispose();
             base.OnFormClosed(e);
         }
