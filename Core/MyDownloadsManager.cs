@@ -87,7 +87,7 @@ namespace XboxImageExtractor.Core
                         "Downloads", "_xbox_extracted");
                     Directory.CreateDirectory(extractFolder);
 
-                    string destinationPath = Path.Combine(extractFolder, Path.GetFileName(isoEntry.Key));
+                    string destinationPath = GetIsoOutputPath(extractFolder, isoEntry.Key);
 
                     if (!File.Exists(destinationPath) || new FileInfo(destinationPath).Length != isoEntry.Size)
                     {
@@ -139,6 +139,16 @@ namespace XboxImageExtractor.Core
                     onIsoReady?.Invoke(destinationPath, isClassic);
                 }
             }, ct);
+        }
+
+        // The entry name comes from the archive: keep a plain file name inside extractFolder
+        // (e.g. "a.iso:b.iso" would otherwise write an NTFS alternate data stream).
+        internal static string GetIsoOutputPath(string extractFolder, string? entryKey)
+        {
+            string name = SafePath.SanitizeFileName(Path.GetFileName(entryKey));
+            if (SafePath.TryCombine(extractFolder, name, out string path))
+                return path;
+            return Path.Combine(extractFolder, "extracted.iso");
         }
 
         private static bool DetermineIfClassic(string isoPath)
