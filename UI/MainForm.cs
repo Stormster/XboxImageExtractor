@@ -377,9 +377,7 @@ namespace XboxImageExtractor.UI
             
             lvGames = new ListView 
             { 
-                Location = new Point(20, 50), 
-                Size = new Size(920, 400),
-                Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right,
+                Dock = DockStyle.Fill,
                 View = View.Details, 
                 FullRowSelect = true, 
                 GridLines = true,
@@ -453,18 +451,21 @@ namespace XboxImageExtractor.UI
             downloadLayout.Controls.Add(btnCancelDownload, 1, 2);
             pnlDownloadNotification.Controls.Add(downloadLayout);
 
-            tabDownloader.Controls.Add(lblFilter);
-            tabDownloader.Controls.Add(cbSystemFilter);
-            tabDownloader.Controls.Add(lblSearch);
-            tabDownloader.Controls.Add(txtSearchGames);
-            tabDownloader.Controls.Add(btnLoadGameList);
-            tabDownloader.Controls.Add(btnDownloadGame);
-            tabDownloader.Controls.Add(btnDownloadsMenu);
-            tabDownloader.Controls.Add(lvGames);
-            
-            tabDownloader.Resize += (s, e) => {
-                btnDownloadsMenu.Location = new Point(tabDownloader.ClientSize.Width - 60, 10);
+            // Controls sit in a top bar; the list fills the rest, so nothing falls off the tab
+            var pnlGamesTop = new Panel { Dock = DockStyle.Top, Height = 50 };
+            pnlGamesTop.Controls.Add(lblFilter);
+            pnlGamesTop.Controls.Add(cbSystemFilter);
+            pnlGamesTop.Controls.Add(lblSearch);
+            pnlGamesTop.Controls.Add(txtSearchGames);
+            pnlGamesTop.Controls.Add(btnLoadGameList);
+            pnlGamesTop.Controls.Add(btnDownloadGame);
+            pnlGamesTop.Controls.Add(btnDownloadsMenu);
+            pnlGamesTop.Resize += (s, e) => {
+                btnDownloadsMenu.Location = new Point(pnlGamesTop.ClientSize.Width - 50, 7);
             };
+            tabDownloader.Padding = new Padding(10);
+            tabDownloader.Controls.Add(lvGames);
+            tabDownloader.Controls.Add(pnlGamesTop);
             
             // Auto-load trigger
             tabControl.SelectedIndexChanged += (s, e) => {
@@ -479,31 +480,21 @@ namespace XboxImageExtractor.UI
 
             var dgvDownloads = new DataGridView
             {
-                Location = new Point(20, 50),
-                Size = new Size(920, 440),
-                Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right,
+                Dock = DockStyle.Fill,
                 AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill,
                 RowHeadersVisible = false,
                 AllowUserToAddRows = false,
                 AllowUserToDeleteRows = false,
+                AllowUserToResizeRows = false,
                 ReadOnly = true,
                 SelectionMode = DataGridViewSelectionMode.FullRowSelect,
-                BackgroundColor = System.Drawing.Color.FromArgb(30, 30, 30),
-                ForeColor = System.Drawing.Color.White,
-                GridColor = System.Drawing.Color.FromArgb(60, 60, 60),
-                BorderStyle = BorderStyle.None
+                BackgroundColor = SystemColors.Window,
+                BorderStyle = BorderStyle.FixedSingle
             };
-            dgvDownloads.ColumnHeadersDefaultCellStyle.BackColor = System.Drawing.Color.FromArgb(45, 45, 48);
-            dgvDownloads.ColumnHeadersDefaultCellStyle.ForeColor = System.Drawing.Color.White;
-            dgvDownloads.ColumnHeadersDefaultCellStyle.Font = new Font("Segoe UI", 9f, FontStyle.Bold);
-            dgvDownloads.DefaultCellStyle.BackColor = System.Drawing.Color.FromArgb(30, 30, 30);
-            dgvDownloads.DefaultCellStyle.ForeColor = System.Drawing.Color.White;
-            dgvDownloads.DefaultCellStyle.SelectionBackColor = System.Drawing.Color.FromArgb(0, 122, 204);
-            dgvDownloads.EnableHeadersVisualStyles = false;
 
             dgvDownloads.Columns.Add(new DataGridViewTextBoxColumn { Name = "colName", HeaderText = "Game File", FillWeight = 50, ReadOnly = true });
-            dgvDownloads.Columns.Add(new DataGridViewTextBoxColumn { Name = "colSize", HeaderText = "Size", FillWeight = 15, ReadOnly = true });
-            dgvDownloads.Columns.Add(new DataGridViewTextBoxColumn { Name = "colDate", HeaderText = "Date Downloaded", FillWeight = 20, ReadOnly = true });
+            dgvDownloads.Columns.Add(new DataGridViewTextBoxColumn { Name = "colSize", HeaderText = "Size", FillWeight = 15, MinimumWidth = 70, ReadOnly = true });
+            dgvDownloads.Columns.Add(new DataGridViewTextBoxColumn { Name = "colDate", HeaderText = "Date Downloaded", FillWeight = 20, MinimumWidth = 110, ReadOnly = true });
 
             var btnCol = new DataGridViewButtonColumn
             {
@@ -511,21 +502,31 @@ namespace XboxImageExtractor.UI
                 HeaderText = "Action",
                 Text = "Extract & Load ISO",
                 UseColumnTextForButtonValue = true,
-                FillWeight = 15
+                FillWeight = 15,
+                MinimumWidth = 130
             };
             dgvDownloads.Columns.Add(btnCol);
 
-            var pbExtract = new ProgressBar { Location = new Point(20, 500), Size = new Size(920, 18), Visible = false, Anchor = AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right };
-            var lblExtractStatus = new Label { Location = new Point(20, 520), Size = new Size(920, 20), ForeColor = System.Drawing.Color.Gray, Text = "", Anchor = AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right };
+            var pbExtract = new ProgressBar { Dock = DockStyle.Fill, Height = 18, Visible = false };
+            var lblExtractStatus = new Label { Dock = DockStyle.Fill, AutoSize = true, ForeColor = SystemColors.GrayText, Text = "" };
+            var lblNoDownloads = new Label
+            {
+                Dock = DockStyle.Fill,
+                Text = "No downloads yet. Games you download in Get Games appear here.",
+                ForeColor = SystemColors.GrayText,
+                Visible = false
+            };
 
-            btnRefreshDownloads = new Button { Text = "⟳  Refresh List", Location = new Point(20, 15), Size = new Size(140, 28) };
+            btnRefreshDownloads = new Button { Text = "Refresh", AutoSize = true, MinimumSize = new Size(90, 28) };
             btnRefreshDownloads.Click += (s, e) =>
             {
                 dgvDownloads.Rows.Clear();
                 var games = XboxImageExtractor.Core.MyDownloadsManager.GetDownloadedGames();
+                dgvDownloads.Visible = games.Count > 0;
+                lblNoDownloads.Visible = games.Count == 0;
                 if (games.Count == 0)
                 {
-                    lblExtractStatus.Text = "No downloads found. Download a game from the Game Downloader tab first.";
+                    lblExtractStatus.Text = "";
                     return;
                 }
                 lblExtractStatus.Text = $"{games.Count} downloaded game(s) found.";
@@ -626,10 +627,25 @@ namespace XboxImageExtractor.UI
                     btnRefreshDownloads.PerformClick();
             };
 
-            tabMyDownloads.Controls.Add(btnRefreshDownloads);
-            tabMyDownloads.Controls.Add(dgvDownloads);
-            tabMyDownloads.Controls.Add(pbExtract);
-            tabMyDownloads.Controls.Add(lblExtractStatus);
+            // Everything sits in one table, so it fits at any window size
+            var downloadsLayout = new TableLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                ColumnCount = 1,
+                RowCount = 4,
+                Padding = new Padding(10)
+            };
+            downloadsLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            downloadsLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            downloadsLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            downloadsLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            downloadsLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            downloadsLayout.Controls.Add(btnRefreshDownloads, 0, 0);
+            downloadsLayout.Controls.Add(dgvDownloads, 0, 1);
+            downloadsLayout.Controls.Add(lblNoDownloads, 0, 1);
+            downloadsLayout.Controls.Add(pbExtract, 0, 2);
+            downloadsLayout.Controls.Add(lblExtractStatus, 0, 3);
+            tabMyDownloads.Controls.Add(downloadsLayout);
 
             tabControl.TabPages.Add(tab360);
             tabControl.TabPages.Add(tabClassic);
@@ -815,11 +831,11 @@ namespace XboxImageExtractor.UI
             if (!menuStrip.Enabled || _busyCount > 0 || _closeWaiting || _closeConfirmed) return;
             var tab = tabControl.SelectedTab;
             if (tab == null) return;
-            if (tab == btnRefreshDownloads.Parent)
+            if (tab.Contains(btnRefreshDownloads))
                 btnRefreshDownloads.PerformClick();
-            else if (tab == btnLoadGameList.Parent)
+            else if (tab.Contains(btnLoadGameList))
                 btnLoadGameList.PerformClick(); // does nothing while a fetch is already running
-            else if (tab == cbUsbDrives.Parent)
+            else if (tab.Contains(cbUsbDrives))
                 RefreshUsbDrives((cbUsbDrives.SelectedItem as UsbDriveItem)?.Name);
         }
 
