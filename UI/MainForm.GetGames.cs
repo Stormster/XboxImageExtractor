@@ -52,6 +52,7 @@ namespace XboxImageExtractor.UI
         private ComboBox cbRegionFilter;
         private CheckBox chkIncludeWorld;
         private LinkLabel lblListSaved;                              // "Game list saved <date>." (with a Refresh list link when it is stale)
+        private Label lblDlcNote;                                    // DLC is not in Vimm's A-Z lists; shown under local results that include Xbox 360 (Digital)
         private Label lblDiscNote;                                   // about multi-disc games; depends on what is saved
         private LinkLabel lnkSearchDirect;                          // "Search Vimm's Lair directly", under the results
         private List<VimmGame>? _searchResults;                      // answer of the last search sent to Vimm (null: showing the local list)
@@ -192,6 +193,15 @@ namespace XboxImageExtractor.UI
             pnlGamesInfo.Controls.Add(btnGamesRetry);
             pnlGamesInfo.Controls.Add(btnGamesOpenBrowser);
 
+            lblDlcNote = new Label
+            {
+                Text = "DLC and add-ons aren't in Vimm's A\u2013Z lists. Use Search Vimm's Lair directly to find them.",
+                Dock = DockStyle.Bottom,
+                AutoSize = true,
+                ForeColor = SystemColors.GrayText,
+                Visible = false
+            };
+
             lblDiscNote = new Label
             {
                 Dock = DockStyle.Bottom,
@@ -203,11 +213,13 @@ namespace XboxImageExtractor.UI
             tab.Padding = new Padding(10);
             // The note wraps at the tab's width instead of running off the edge
             void FitDiscNote() => lblDiscNote.MaximumSize = new Size(Math.Max(100, tab.ClientSize.Width - tab.Padding.Horizontal), 0);
-            tab.Resize += (s, e) => FitDiscNote();
+            tab.Resize += (s, e) => { FitDiscNote(); lblDlcNote.MaximumSize = lblDiscNote.MaximumSize; };
             FitDiscNote();
+            lblDlcNote.MaximumSize = lblDiscNote.MaximumSize;
             LoadSavedLists(); // from disk, no network
             tab.Controls.Add(lvGames);
             tab.Controls.Add(lnkSearchDirect);
+            tab.Controls.Add(lblDlcNote);
             tab.Controls.Add(lblDiscNote);
             tab.Controls.Add(pnlGamesInfo);
             tab.Controls.Add(pnlGamesTop);
@@ -695,6 +707,7 @@ namespace XboxImageExtractor.UI
             // A search the saved list answers can still be sent to Vimm on request
             bool localSearch = _searchResults == null && search.Length >= MinSearchChars && _browseCts == null && IsCoveredBySavedList();
             if (lnkSearchDirect != null) lnkSearchDirect.Visible = localSearch;
+            if (lblDlcNote != null) lblDlcNote.Visible = localSearch && slugs.Contains("X360-D");
 
             // Say what the list shows (not over an error or the progress of a running fetch)
             if (_gamesProblem || _browseCts != null) return;
