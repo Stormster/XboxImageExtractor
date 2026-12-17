@@ -13,93 +13,79 @@ namespace XboxImageExtractor.Core
 
     public static class XexParser
     {
-        public static XexInfo Parse(byte[] xexData)
+        // Upper limit for the header bytes read from a stream
+        private const int MaxHeaderBytes = 16 * 1024 * 1024;
+
+        // Reads only the XEX header from a stream (e.g. default.xex inside an ISO)
+        public static XexInfo ParseFromStream(Stream s, long offset, long length)
         {
-            if (xexData == null || xexData.Length < 0x24)
+            if (s == null) throw new ArgumentNullException(nameof(s));
+            if (length < 0x18)
                 throw new Exception("XEX file is too short.");
 
-            using (var ms = new MemoryStream(xexData))
-            using (var reader = new BinaryReader(ms))
-            {
-                // Magic "XEX2" (Big Endian)
-                byte[] magic = reader.ReadBytes(4);
-                if (Encoding.ASCII.GetString(magic) != "XEX2")
-                {
-                    throw new Exception("Invalid header. Expected XEX2.");
-                }
+            s.Position = offset;
+            byte[] head = new byte[0x0C];
+            s.ReadExactly(head, 0, head.Length);
 
-                // Odczyt flag
-                reader.ReadUInt32(); // module flags
-                reader.ReadUInt32(); // pe offset
-                reader.ReadUInt32(); // reserved
-                uint certOffset = ReverseBytes(reader.ReadUInt32()); // Certificate offset
+            // Header size (big endian) sits at 0x08; cap it to the file and the 16 MB limit
+            long headerSize = ReadU32(head, 0x08);
+            long toRead = Math.Min(Math.Min(headerSize, length), MaxHeaderBytes);
+            if (toRead < head.Length) toRead = Math.Min(length, head.Length);
 
-                int numHeaders = (int)ReverseBytes(reader.ReadUInt32());
-                
-                string titleId = "00000000";
-                string mediaId = "00000000";
-                long executionInfoOffset = -1;
-
-                // Przeszukiwanie nagłówków opcjonalnych po wskaźnik wykonawczy (Execution Info)
-                for (int i = 0; i < numHeaders; i++)
-                {
-                    uint key = ReverseBytes(reader.ReadUInt32());
-                    uint val = ReverseBytes(reader.ReadUInt32());
-
-                    // Execution Info Structure ID to 0x00040006
-                    if (key == 0x00040006)
-                    {
-                        executionInfoOffset = val; // Pointer do Execution Info
-                        break;
-                    }
-                }
-
-                if (executionInfoOffset > 0 && executionInfoOffset < xexData.Length)
-                {
-                    ms.Position = executionInfoOffset;
-                    
-                    reader.ReadUInt32(); // Media ID (część 1) 
-                    
-                    // Właściwy TitleID znajduje się po pierwszych kilku polach execution info
-                    ms.Position = executionInfoOffset + 0x04;
-                    uint ver = ReverseBytes(reader.ReadUInt32()); 
-                    uint tId = ReverseBytes(reader.ReadUInt32()); // Title ID (przesunięty o 0x08)
-                    uint mId = ReverseBytes(reader.ReadUInt32()); // Media ID (przesunięty o 0x0C) zależy od formatu
-
-                    ms.Position = executionInfoOffset;
-                    reader.ReadUInt32(); 
-                    reader.ReadUInt32();
-                    tId = ReverseBytes(reader.ReadUInt32());
-                    mId = ReverseBytes(reader.ReadUInt32()); // Real Media ID
-                    
-                    titleId = tId.ToString("X8");
-                    mediaId = mId.ToString("X8");
-                }
-
-                // Rozszerzone Title ID z Certyfikatu Xbox360 (Jeżeli opcjonalny nagłówek zawiódł)
-                if (titleId == "00000000" && certOffset > 0 && certOffset < xexData.Length)
-                {
-                    ms.Position = certOffset;
-                    // Certyfikat XEX2 to skomplikowana struktura. Omijamy nagłówek klucza RSA (0x100) itp.
-                    // Omijamy pola by dotrzeć do Title ID (zazwyczaj offset 0x14 lub 0x10 wewnątrz certyfikatu)
-                    ms.Position = certOffset + 0x08;
-                    uint certTitle = ReverseBytes(reader.ReadUInt32());
-                    if (certTitle != 0) titleId = certTitle.ToString("X8");
-                }
-
-                return new XexInfo 
-                { 
-                    TitleId = titleId, 
-                    MediaId = mediaId,
-                    TitleName = "Unknown (Requires SPA Parse)" 
-                };
-            }
+            byte[] data = new byte[toRead];
+            s.Position = offset;
+            s.ReadExactly(data, 0, data.Length);
+            return Parse(data);
         }
 
-        private static uint ReverseBytes(uint value)
+        public static XexInfo Parse(byte[] xexData)
         {
-            return (value & 0x000000FFU) << 24 | (value & 0x0000FF00U) << 8 |
-                   (value & 0x00FF0000U) >> 8 | (value & 0xFF000000U) >> 24;
+            if (xexData == null || xexData.Length < 0x18)
+                throw new Exception("XEX file is too short.");
+
+            // Magic "XEX2" (big endian)
+            if (Encoding.ASCII.GetString(xexData, 0, 4) != "XEX2")
+                throw new Exception("Invalid header. Expected XEX2.");
+
+            // 0x04 module flags, 0x08 header size, 0x0C reserved, 0x10 security info, 0x14 header count
+            long numHeaders = ReadU32(xexData, 0x14);
+
+            string titleId = "00000000";
+            string mediaId = "00000000";
+
+            // Optional headers are (key, value) pairs of 8 bytes, starting at 0x18
+            for (long i = 0; i < numHeaders; i++)
+            {
+                long entry = 0x18 + i * 8;
+                if (entry + 8 > xexData.Length) break;
+
+                uint key = ReadU32(xexData, (int)entry);
+                uint val = ReadU32(xexData, (int)entry + 4);
+
+                // Execution info (0x00040006): the value is the offset of the structure
+                if (key == 0x00040006)
+                {
+                    // media_id u32, version u32, base_version u32, title_id u32 (big endian)
+                    if (val + 0x10 <= (uint)xexData.Length)
+                    {
+                        mediaId = ReadU32(xexData, (int)val).ToString("X8");
+                        titleId = ReadU32(xexData, (int)val + 0x0C).ToString("X8");
+                    }
+                    break;
+                }
+            }
+
+            return new XexInfo 
+            { 
+                TitleId = titleId, 
+                MediaId = mediaId,
+                TitleName = "Unknown (Requires SPA Parse)" 
+            };
+        }
+
+        private static uint ReadU32(byte[] b, int pos)
+        {
+            return (uint)(b[pos] << 24 | b[pos + 1] << 16 | b[pos + 2] << 8 | b[pos + 3]);
         }
     }
 }
