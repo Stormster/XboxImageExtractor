@@ -702,7 +702,6 @@ namespace XboxImageExtractor.UI
                 statusFilesLabel.Text = $"Directories: {_currentArchive.DirectoryCount}  Files: {_currentArchive.FileCount}";
                 statusSizeLabel.Text = $"Total Size: {FormatBytes(_currentArchive.TotalImageSize)}";
                 
-                _ = Analytics.LogEventAsync("IsoOpened", $"Otwaro obraz ISO z partycjami XGD. Plików: {_currentArchive.FileCount}");
                 
                 openIsoMenuItem.Enabled = false;
                 openDvdMenuItem.Enabled = false;
@@ -742,7 +741,6 @@ namespace XboxImageExtractor.UI
                 rootNode.Expand();
                 
                 statusFilesLabel.Text = $"Dirs: {_currentClassicArchive.DirectoryCount} Files: {_currentClassicArchive.FileCount}";
-                _ = Analytics.LogEventAsync("IsoOpened", $"Classic Xbox ISO Opened. Files: {_currentClassicArchive.FileCount}");
                 
                 btnLoadClassicIso.Visible = false;
                 splitContainerClassic.Visible = true;
@@ -808,7 +806,6 @@ namespace XboxImageExtractor.UI
 
                             var xexInfo = XexParser.Parse(buffer);
                             lbl.Text = $"SUCCESS!\nXEX2 Architecture Decoded.\nTitle ID: {xexInfo.TitleId}\nMedia ID: {xexInfo.MediaId}\n\nNext step is STFS cryptography wrapping using this key.";
-                            _ = Analytics.LogEventAsync("IsoToGod_XexParsed", $"Decoded Title ID: {xexInfo.TitleId}");
                         }
                     }
                     catch (Exception ex)
@@ -886,7 +883,6 @@ namespace XboxImageExtractor.UI
             {
                 await SoftmodInstaller.DownloadAndInstallAsync(driveLetter, installProgress);
                 MessageBox.Show($"RGH Softmod injection completed successfully on drive {driveLetter}!\nYou may safely remove the USB device.", "Mod Completed", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                _ = Analytics.LogEventAsync("SoftmodInstalled", "Successfully burned RGH Softmod files onto USB");
             }
             catch (Exception ex)
             {
@@ -928,7 +924,6 @@ namespace XboxImageExtractor.UI
                 await VimmScraper.ScrapeGamesAsync("Xbox", progress, gamesFound);
                 
                 currentFileNameLabel.Text = $"Loaded {_allGames.Count} games total.";
-                _ = Analytics.LogEventAsync("GameListLoaded", $"Fetched {_allGames.Count} games from Vimm");
             }
             catch (Exception ex)
             {
@@ -1003,7 +998,6 @@ namespace XboxImageExtractor.UI
                     lblDownloadStatus.Text = $"Done! Saved to Downloads.";
                     lblDownloadStatus.ForeColor = Color.Green;
                     pbDownload.Value = 100;
-                    _ = Analytics.LogEventAsync("GameDownloaded", $"{game.Title} ({game.System})");
                     MessageBox.Show($"Successfully downloaded {game.Title} to your Downloads folder!", "Download Complete", MessageBoxButtons.OK, MessageBoxIcon.Information);
                     return;
                 }

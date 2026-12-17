@@ -1,14 +1,16 @@
 # Xbox Modding Suite (Image Extractor & Game Downloader) 🎮
 
+> **About this fork:** this is a copy of [dromex1/XboxImageExtractor](https://github.com/dromex1/XboxImageExtractor) with the usage analytics removed. The original v1.2 sends your PC's name, plus which ISOs you open and which games you download, to the developer's Firebase database every time it runs, with no notice or opt-out. This fork sends nothing: `Core/Analytics.cs` and its seven calls are deleted, and nothing else is changed. The only network requests left are the ones you trigger: browsing and downloading from vimm.net, and the softmod download from the original author's GitHub.
+
 Created by **Dromex** (Instagram: [@dromex__](https://www.instagram.com/dromex__/))
 
 A modern, high-performance, All-In-One C# (.NET 8 / WinForms) utility designed for the ultimate Xbox 360 and Classic Xbox modding experience. This open-source repository completely supersedes legacy tools like "Xbox Image Browser v2.9", offering a beautiful UI, asynchronous I/O, and integrated web scraping features.
 
 ## 📥 Download
 
-**[⬇ Download v1.2.0 (Windows x64)](https://github.com/dromex1/XboxImageExtractor/releases/download/v1.2.0/XboxImageExtractor-v1.2-win-x64.zip)**
+**[⬇ Download the latest release of this fork (Windows x64)](../../releases/latest)**
 
-> Self-contained .NET 8 executable — no installation required. Just extract and run.
+> No installation required. Just extract and run.
 
 ## ✨ Features
 
@@ -61,4 +63,4 @@ A modern, high-performance, All-In-One C# (.NET 8 / WinForms) utility designed f
 
 
 ## 📄 License
-This project is licensed under the MIT License.
+This project is licensed under the MIT License; see [LICENSE](LICENSE). Original work by Dromex.
