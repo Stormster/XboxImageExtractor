@@ -845,7 +845,9 @@ namespace XboxImageExtractor.UI
                 return;
             }
             
-            if (!selected.Contains("FAT32") && !selected.Contains("FAT"))
+            // Decide from the drive itself: exFAT or FAT16 must be reformatted too
+            bool isFat32 = string.Equals(new DriveInfo(driveLetter).DriveFormat, "FAT32", StringComparison.OrdinalIgnoreCase);
+            if (!isFat32)
             {
                 var askFormat = MessageBox.Show($"The USB Drive ({driveLetter}) is not formatted in FAT32 (required by Xbox 360). Do you want to format it now? WARNING: ALL DATA ON THE DRIVE WILL BE PERMANENTLY ERASED!", "Format Required", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
                 if (askFormat == DialogResult.Yes)
