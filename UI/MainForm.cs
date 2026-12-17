@@ -67,6 +67,7 @@ namespace XboxImageExtractor.UI
 
         private GdfxArchive _currentArchive;      // the open game (only one at a time)
         private bool _currentIsClassic;           // it is an original Xbox game
+        private long _currentGameBytes;           // size of its files (what a full extract copies)
         private bool _openingImageValue;
         // An ISO is being opened (File > Open, drop, drive, My Downloads). Close Image is off meanwhile.
         private bool _openingImage
@@ -434,6 +435,7 @@ namespace XboxImageExtractor.UI
                 _currentArchive = archive;
                 await archive.LoadAsync();
                 _currentIsClassic = await IsClassicGameAsync(archive);
+                _currentGameBytes = SumFileSizes(archive.RootDirectory);
                 if (!ReferenceEquals(_currentArchive, archive)) return false; // closed while reading
 
                 ShowGameLoaded(true);
@@ -693,7 +695,7 @@ namespace XboxImageExtractor.UI
             statusIsoLabel.Visible = archive != null;
             if (archive == null) return;
             statusIsoLabel.Text = $"{archive.DirectoryCount} {(archive.DirectoryCount == 1 ? "folder" : "folders")} · "
-                + $"{archive.FileCount} {(archive.FileCount == 1 ? "file" : "files")} · {FormatBytes(archive.TotalImageSize)}";
+                + $"{archive.FileCount} {(archive.FileCount == 1 ? "file" : "files")} · {FormatBytes(_currentGameBytes)}";
         }
 
         private void CloseCurrentIso()
@@ -997,26 +999,39 @@ namespace XboxImageExtractor.UI
                 fbd.Description = "Select a folder on your disk for the Xbox files:";
                 fbd.InitialDirectory = ExistingDir(_settings.LastExtractFolder) ?? "";
                 
-                if (fbd.ShowDialog() == DialogResult.OK)
+                if (fbd.ShowDialog(this) == DialogResult.OK)
                 {
                     _settings.LastExtractFolder = fbd.SelectedPath;
-                    if (!CheckRemovableTarget(fbd.SelectedPath, targetEntry)) return; // a USB stick that is too small or can't hold the files
-                    BeginBusy(false);
+                    // A USB stick that is too small or can't hold the files stops here; long names get a warning
+                    if (!CheckRemovableTarget(fbd.SelectedPath, targetEntry)) return;
+
+                    string srcPath = archive.ImagePath;
+                    string destinationFolder = fbd.SelectedPath;
+                    // A drive root (e.g. E:\) gets a folder for the game, so it doesn't mix with other files
+                    bool wrap = Path.GetPathRoot(destinationFolder) == destinationFolder;
                     try
                     {
-                        var timer = Stopwatch.StartNew();
-                        string srcPath = archive.ImagePath;
-                        string destinationFolder = fbd.SelectedPath;
-
-                        // Add wrapping folder if user simply selects a root drive letter (e.g. D:\)
-                        if (Path.GetPathRoot(destinationFolder) == destinationFolder)
+                        if (wrap)
                         {
                             // Xbox FATX allows 42 characters at most, so the folder name is shortened
                             string gameName = UniqueFatxFolder(destinationFolder,
                                 FatxFolderName(srcPath.StartsWith(@"\\.\") ? "" : Path.GetFileNameWithoutExtension(srcPath)));
                             destinationFolder = Path.Combine(destinationFolder, gameName);
-                            Directory.CreateDirectory(destinationFolder); // Ensure the wrapping folder is created on the pendrive
                         }
+                    }
+                    catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                    {
+                        ShowError("Couldn't read the target drive.", ex, "Extract Error");
+                        return;
+                    }
+                    // On a USB stick, say exactly what goes where before anything is written
+                    if (!ConfirmRemovableCopy(fbd.SelectedPath, destinationFolder, targetEntry, archive)) return;
+
+                    BeginBusy(false);
+                    try
+                    {
+                        var timer = Stopwatch.StartNew();
+                        if (wrap) Directory.CreateDirectory(destinationFolder); // the game's folder on the stick
 
                         int skipped = 0;
                         await ExecuteActionWithProgressAsync(
@@ -1145,12 +1160,114 @@ namespace XboxImageExtractor.UI
                     MessageBox.Show($"Drive {drive.Name} is formatted as FAT32, and FAT32 USB sticks can't hold files of 4 GB or more. This game has one.\n\nExtract it to a folder on your PC instead, then move it to the console another way (for example over the network with FTP, or with a hard-drive tool).", "File Too Big for FAT32", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     return false;
                 }
+
+                // The Xbox can't read names over 42 characters: warn, the user decides
+                string? longNames = LongNamesWarning(entry);
+                if (longNames != null && !AskContinue("Some names are too long for the Xbox", longNames,
+                        "Long Names", TaskDialogIcon.Warning, "Copy anyway", defaultIsContinue: false))
+                    return false;
             }
             catch (Exception ex) when (ex is IOException || ex is ArgumentException || ex is UnauthorizedAccessException)
             {
                 // Can't read the drive: go on, the copy will fail clearly if it is full
             }
             return true;
+        }
+
+        private const int MaxXboxNameLength = 42; // Xbox FATX limit
+
+        // Names (with their folder path) longer than the Xbox allows, inside a selection. The top folder
+        // itself isn't counted: its contents go straight into the target folder.
+        private static void CollectLongNames(GdfxEntry entry, List<string> found, string parent = "")
+        {
+            bool isTop = entry.Name == "/" || entry.Name == "";
+            if (entry.Name == "." || entry.Name == "..") return;
+            string path = isTop ? "" : parent.Length == 0 ? entry.Name : parent + "\\" + entry.Name;
+            if (!isTop && entry.Name.Length > MaxXboxNameLength) found.Add(path);
+            if (entry.IsDirectory)
+                foreach (var child in entry.Children) CollectLongNames(child, found, path);
+        }
+
+        // Text for the long-name warning, or null if every name fits
+        private static string? LongNamesWarning(GdfxEntry entry)
+        {
+            var longNames = new List<string>();
+            CollectLongNames(entry, longNames);
+            if (longNames.Count == 0) return null;
+            // Just the name, shortened if very long; the no-break space keeps the bullet on the name's line
+            static string Shorten(string path)
+            {
+                string name = path.Substring(path.LastIndexOf('\\') + 1);
+                return name.Length > 48 ? name.Substring(0, 45) + "\u2026" : name;
+            }
+            string examples = string.Join("\n", longNames.Take(3).Select(n => "\u2022\u00A0" + Shorten(n)));
+            if (longNames.Count > 3) examples += $"\n\u2026and {longNames.Count - 3} more";
+            string count = longNames.Count == 1 ? "1 file or folder name" : $"{longNames.Count} file or folder names";
+            return $"The Xbox can't read file or folder names longer than {MaxXboxNameLength} characters. This selection has {count} like that:\n\n{examples}\n\n"
+                + "You can copy anyway, but the console may not see those files.";
+        }
+
+        // Last check before copying to a removable drive: "Copy Halo 3 (7.3 GB) to E:\Halo 3\?"
+        // with the folder that will really be written. Other drives aren't asked.
+        private bool ConfirmRemovableCopy(string picked, string destinationFolder, GdfxEntry entry, GdfxArchive archive)
+        {
+            try
+            {
+                var drive = new DriveInfo(Path.GetPathRoot(picked)!);
+                if (drive.DriveType != DriveType.Removable || !drive.IsReady) return true;
+            }
+            catch (Exception ex) when (ex is IOException || ex is ArgumentException || ex is UnauthorizedAccessException) { return true; }
+
+            var (heading, detail) = CopyQuestion(destinationFolder, entry, archive);
+            return AskContinue(heading, detail, "Copy to USB Stick", TaskDialogIcon.Information, "Continue");
+        }
+
+        // "Copy Halo 3 (7.3 GB) to E:\Halo 3\?" and a line about the folder
+        private static (string Heading, string Detail) CopyQuestion(string destinationFolder, GdfxEntry entry, GdfxArchive archive)
+        {
+            string game = GameDisplayName(archive.ImagePath);
+            bool whole = ReferenceEquals(entry, archive.RootDirectory);
+            string what = whole ? game : $"\"{entry.Name}\" from {game}";
+            long size = entry.IsDirectory ? SumFileSizes(entry) : entry.Size;
+            // The top folder's contents go straight into the target; a folder or file keeps its own name inside it
+            string target = whole || !entry.IsDirectory ? destinationFolder : Path.Combine(destinationFolder, entry.Name);
+            target = target.TrimEnd('\\') + "\\";
+
+            string detail = "The files are copied into this folder on the USB stick.";
+            try
+            {
+                if (Directory.Exists(target) && Directory.EnumerateFileSystemEntries(target).Any())
+                    detail += " It already has files in it: files with the same names are replaced.";
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { }
+            return ($"Copy {what} ({FormatBytes(size)}) to {target}?", detail);
+        }
+
+        // Continue / Cancel question; true if the user chose to continue
+        private bool AskContinue(string heading, string text, string caption, TaskDialogIcon icon, string continueText, bool defaultIsContinue = true)
+        {
+            try
+            {
+                var go = new TaskDialogButton(continueText);
+                var cancel = TaskDialogButton.Cancel;
+                var page = new TaskDialogPage
+                {
+                    Caption = caption,
+                    Heading = heading,
+                    Text = text,
+                    Icon = icon,
+                    Buttons = { go, cancel },
+                    DefaultButton = defaultIsContinue ? go : cancel
+                };
+                return TaskDialog.ShowDialog(this, page) == go;
+            }
+            catch (Exception)
+            {
+                // Task dialogs unavailable: fall back to a plain box
+                return MessageBox.Show($"{heading}\n\n{text}", caption, MessageBoxButtons.OKCancel,
+                    icon == TaskDialogIcon.Warning ? MessageBoxIcon.Warning : MessageBoxIcon.Question,
+                    defaultIsContinue ? MessageBoxDefaultButton.Button1 : MessageBoxDefaultButton.Button2) == DialogResult.OK;
+            }
         }
 
         // For the right-click menu: the entry under it (tree node or list item) and the open game;

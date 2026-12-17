@@ -297,10 +297,12 @@ namespace XboxImageExtractor.UI
                 lblGameName.Text = GameDisplayName(path);
                 _tips.SetToolTip(lblGameName, path.StartsWith(@"\\.\") ? path.Substring(4) : Path.GetFileName(path));
                 pillGameKind.Text = _currentIsClassic ? "Original Xbox" : "Xbox 360";
-                lblGameDetails.Text = $"{FormatBytes(_currentArchive.TotalImageSize)}  ·  "
+                lblGameDetails.Text = $"{FormatBytes(_currentGameBytes)}  ·  "
                     + $"{_currentArchive.FileCount} {(_currentArchive.FileCount == 1 ? "file" : "files")}  ·  "
                     + $"{_currentArchive.DirectoryCount} {(_currentArchive.DirectoryCount == 1 ? "folder" : "folders")}";
             }
+            if (loaded && _currentArchive != null)
+                _tips.SetToolTip(lblGameDetails, $"The game's files take {FormatBytes(_currentGameBytes)}. The ISO file is {FormatBytes(_currentArchive.TotalImageSize)}.");
             gameIdsRow.Visible = false; // filled in once read
             lblTitleIdValue.Text = lblMediaIdValue.Text = "";
             gameLoadedPanel.Visible = loaded;
