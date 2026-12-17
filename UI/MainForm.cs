@@ -556,19 +556,22 @@ namespace XboxImageExtractor.UI
                     // Back on the UI thread: load the ISO and wait for it to finish (not if the window is closing)
                     if (readyIso != null && !unpackToken.IsCancellationRequested)
                     {
+                        bool loaded;
                         if (readyClassic)
                         {
                             tabControl.SelectedTab = tabClassic;
-                            await LoadClassicIsoAsync(readyIso);
+                            loaded = await LoadClassicIsoAsync(readyIso);
                         }
                         else
                         {
                             tabControl.SelectedTab = tab360;
-                            await LoadIsoAsync(readyIso);
+                            loaded = await LoadIsoAsync(readyIso);
                         }
-                        MessageBox.Show(
-                            "ISO extracted and loaded!\n\nNow select the root directory (e.g. your USB drive letter) in Extract to copy all game files to your pendrive.",
-                            "Ready for Export", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                        // Success only if the ISO really loaded (a failed load already showed its error)
+                        if (loaded)
+                            MessageBox.Show(
+                                "ISO extracted and loaded!\n\nNow select the root directory (e.g. your USB drive letter) in Extract to copy all game files to your pendrive.",
+                                "Ready for Export", MessageBoxButtons.OK, MessageBoxIcon.Information);
                     }
                 }
                 catch (OperationCanceledException)
@@ -695,7 +698,8 @@ namespace XboxImageExtractor.UI
             }
         }
 
-        private async Task LoadIsoAsync(string filePath)
+        // Returns true only if the ISO was parsed and shown; on failure the error is already on screen
+        private async Task<bool> LoadIsoAsync(string filePath)
         {
             try
             {
@@ -720,19 +724,21 @@ namespace XboxImageExtractor.UI
                 string displayName = filePath.StartsWith(@"\\.\") ? filePath.Substring(4) + " (Optical Drive)" : Path.GetFileName(filePath);
                 this.Text = $"Xbox Image Extractor by Dromex - {displayName}";
                 currentFileNameLabel.Text = "Idle";
+                return true;
             }
             catch (Exception ex)
             {
                 MessageBox.Show($"Loading failed: {ex.Message}", "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 CloseCurrentIso();
+                return false;
             }
             finally
             {
-                this.UseWaitCursor = false;
+                this.UseWaitCursor = _busyCount > 0;
             }
         }
 
-        public async Task LoadClassicIsoAsync(string filePath)
+        public async Task<bool> LoadClassicIsoAsync(string filePath)
         {
             try
             {
@@ -755,11 +761,19 @@ namespace XboxImageExtractor.UI
                 btnLoadClassicIso.Visible = false;
                 splitContainerClassic.Visible = true;
                 currentFileNameLabel.Text = "Idle";
+                return true;
+            }
+            catch (Exception ex)
+            {
+                _currentClassicArchive?.Dispose();
+                _currentClassicArchive = null;
+                currentFileNameLabel.Text = "Idle";
+                MessageBox.Show($"Loading failed: {ex.Message}", "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return false;
             }
             finally
             {
-                this.UseWaitCursor = false;
-                EnableUI(true);
+                this.UseWaitCursor = _busyCount > 0;
             }
         }
 
@@ -770,14 +784,7 @@ namespace XboxImageExtractor.UI
                 ofd.Filter = "Original Xbox ISO Images (*.iso)|*.iso|All Files (*.*)|*.*";
                 if (ofd.ShowDialog() == DialogResult.OK)
                 {
-                    try
-                    {
-                        await LoadClassicIsoAsync(ofd.FileName);
-                    }
-                    catch (Exception ex)
-                    {
-                        MessageBox.Show($"Błąd odczytu XISO: {ex.Message}", "Błąd", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                    }
+                    await LoadClassicIsoAsync(ofd.FileName); // shows its own error
                 }
             }
         }
