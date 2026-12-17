@@ -14,6 +14,8 @@ namespace XboxImageExtractor.UI
         public string System { get; set; } = string.Empty;
         public DateTime SavedUtc { get; set; }
         public List<VimmGame> Games { get; set; } = new List<VimmGame>();
+        public bool DiscsAll { get; set; }               // Vimm confirmed "Discs: All" when this list was loaded
+        public string? Options { get; set; }             // the Vimm options (versions, extras) the list was loaded with; null in older files
 
         public bool IsOld => DateTime.UtcNow - SavedUtc > TimeSpan.FromDays(14);
     }

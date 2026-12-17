@@ -20,6 +20,37 @@ namespace XboxImageExtractor.Core
         public string Url => Disc > 1 ? $"https://vimm.net/vault/{Id}?disc={Disc}" : $"https://vimm.net/vault/{Id}";
     }
 
+    // The list filters Vimm's own Filters dialog offers (regions stay a local filter in the app)
+    public sealed class VimmFilterOptions
+    {
+        public string Versions { get; set; } = "new";   // "new" (newest only), "old" (oldest only) or "all"
+        public bool Translated { get; set; } = true;
+        public bool Prototype { get; set; }
+        public bool Demo { get; set; }
+        public bool Unlicensed { get; set; }
+        public bool Bonus { get; set; }                 // bonus discs
+
+        private string NormalVersions => Versions == "old" || Versions == "all" ? Versions : "new";
+
+        /// <summary>Query-string part for Vimm's filter URL. Built only from our own fixed words, never from stored text.</summary>
+        public string ToQuery()
+        {
+            var q = new System.Text.StringBuilder();
+            if (Translated) q.Append("&translated=1");
+            if (Prototype) q.Append("&prototype=1");
+            if (Demo) q.Append("&demo=1");
+            if (Unlicensed) q.Append("&unlicensed=1");
+            if (Bonus) q.Append("&bonus=1");
+            q.Append("&version=").Append(NormalVersions);
+            return q.ToString();
+        }
+
+        /// <summary>Short text that says which options a list was built with, to compare against the current ones.</summary>
+        public string Signature => ToQuery().TrimStart('&');
+
+        public VimmFilterOptions Copy() => (VimmFilterOptions)MemberwiseClone();
+    }
+
     // Vimm's Lair answered 429: ask again after RetryAfter
     public class VimmRateLimitedException : Exception
     {
@@ -40,7 +71,13 @@ namespace XboxImageExtractor.Core
     public static class VimmScraper
     {
         // No redirects: one gated start is one request. A 3xx counts as a failed request.
-        private static readonly HttpClient _httpClient = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false });
+        // Cookies live in memory only (Vimm remembers the list filters in its session cookie); nothing is written to disk.
+        private static readonly HttpClient _httpClient = new HttpClient(new HttpClientHandler
+        {
+            AllowAutoRedirect = false,
+            UseCookies = true,
+            CookieContainer = new System.Net.CookieContainer()
+        });
 
         // One gate for every vimm.net request: one at a time, at least MinGapMs between starts
         private const int MinGapMs = 2000;
@@ -149,6 +186,26 @@ namespace XboxImageExtractor.Core
             {
                 throw; // cancelled by the caller, not a failed page
             }
+        }
+
+        private static readonly Regex DiscsAllRegex = new Regex(@"Discs:\s*<div\s+class\s*=\s*[""']rounded[""']\s*>\s*All\b", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        /// <summary>Does the page's filter bar say "Discs: All"?</summary>
+        public static bool ShowsAllDiscs(string html) => DiscsAllRegex.IsMatch(html);
+
+        /// <summary>
+        /// The first list page of a system, requested through Vimm's filter URL (the same request as saving the Filters
+        /// dialog, which is a plain GET). The response is that section's list page, and Vimm remembers the filters in its
+        /// session cookie for the later pages. DiscsAll says whether the page's filter bar confirms "Discs: All".
+        /// URL: https://vimm.net/vault/?p=list&amp;action=filters&amp;section=number&amp;system=Xbox360&amp;countries_all=1&amp;translated=1&amp;version=new&amp;discs=all
+        /// </summary>
+        public static async Task<(List<VimmGame> Games, bool DiscsAll)> FetchFirstPageWithFiltersAsync(string system, VimmFilterOptions options, CancellationToken ct = default)
+        {
+            if (!SystemSlugs.Contains(system)) throw new ArgumentException("Unknown system.", nameof(system));
+            string section = Sections[0] == "#" ? "number" : Sections[0];
+            string url = $"https://vimm.net/vault/?p=list&action=filters&section={section}&system={system}&countries_all=1{options.ToQuery()}&discs=all";
+            string html = await GetHtmlAsync(url, ct);
+            return (ParseRows(html, system), ShowsAllDiscs(html));
         }
 
         /// <summary>The list pages of one system: "#" (numbers) then A to Z. 27 pages.</summary>

@@ -399,6 +399,8 @@ namespace XboxImageExtractor.UI
             FilterGameList();
             SetGamesInfo($"This loads about {total} pages from Vimm's Lair, {EstimateText(total)}.");
 
+            var options = new VimmFilterOptions();
+            var discsApplied = new Dictionary<string, bool>();
             int page = 0, failedPages = 0, slowDowns = 0, savedSystems = 0, failedInARow = 0;
             try
             {
@@ -414,7 +416,16 @@ namespace XboxImageExtractor.UI
                             SetGamesInfo($"Loading {SystemLabel(slug)}, page {page + 1} of {total}...");
                             try
                             {
-                                list.AddRange(await VimmScraper.FetchLetterAsync(section, slug, ct));
+                                if (section == VimmScraper.Sections[0])
+                                {
+                                    // The first page comes through the filters URL (same single gated request) so Vimm remembers
+                                    // the options and the disc setting for the pages that follow
+                                    var first = await VimmScraper.FetchFirstPageWithFiltersAsync(slug, options, ct);
+                                    list.AddRange(first.Games);
+                                    discsApplied[slug] = first.DiscsAll;
+                                }
+                                else
+                                    list.AddRange(await VimmScraper.FetchLetterAsync(section, slug, ct));
                                 slowDowns = 0;
                                 failedInARow = 0;
                                 break;
@@ -440,17 +451,29 @@ namespace XboxImageExtractor.UI
                     failedPages += failedHere;
                     if (failedHere == 0 && list.Count > 0)
                     {
-                        var saved = new SavedGameList { System = slug, SavedUtc = DateTime.UtcNow, Games = list.GroupBy(g => (g.Id, g.Disc)).Select(g => g.First()).ToList() };
+                        var saved = new SavedGameList
+                        {
+                            System = slug,
+                            SavedUtc = DateTime.UtcNow,
+                            DiscsAll = discsApplied.TryGetValue(slug, out bool applied) && applied,
+                            Options = options.Signature,
+                            Games = list.GroupBy(g => (g.Id, g.Disc)).Select(g => g.First()).ToList()
+                        };
                         if (VimmListStore.Save(saved)) { _savedLists[slug] = saved; savedSystems++; }
                         else _savedLists[slug] = saved; // still used this session
                         fresh.Remove(slug);
                         RebuildPool(fresh);
                     }
                 }
+                // The filter bar of each first page should say "Discs: All"; if Vimm ignored the setting only first discs are listed
+                bool discsMissed = slugs.Any(sl => discsApplied.TryGetValue(sl, out bool ok) && !ok);
+                const string DiscsMissedText = "Vimm didn't apply the disc setting, so only first discs are listed.";
                 if (failedPages > 0 && _allGames.Count == 0)
                     SetGamesInfo("Couldn't reach Vimm's Lair.", () => btnLoadGameList.PerformClick(), true);
                 else if (failedPages > 0)
-                    SetGamesInfo($"Couldn't load {failedPages} of the {total} pages. The rest is shown, but the list was not saved for the systems that missed pages.", () => btnLoadGameList.PerformClick(), true);
+                    SetGamesInfo($"Couldn't load {failedPages} of the {total} pages. The rest is shown, but the list was not saved for the systems that missed pages." + (discsMissed ? " " + DiscsMissedText : ""), () => btnLoadGameList.PerformClick(), true);
+                else if (discsMissed)
+                    SetGamesInfo(DiscsMissedText);
                 else
                     SetGamesInfo($"Loaded {_allGames.Count} games and saved the list.");
             }
