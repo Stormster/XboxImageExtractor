@@ -548,25 +548,32 @@ namespace XboxImageExtractor.UI
                 BeginBusy(false);
                 try
                 {
+                    // The callback runs on a worker thread; only remember the result here
+                    string readyIso = null;
+                    bool readyClassic = false;
                     await XboxImageExtractor.Core.MyDownloadsManager.ExtractAndLoadArchiveAsync(g.FullPath, progress, (isoPath, isClassic) =>
                     {
-                        this.Invoke((Action)(async () =>
-                        {
-                            if (isClassic)
-                            {
-                                tabControl.SelectedTab = tabClassic;
-                                await LoadClassicIsoAsync(isoPath);
-                            }
-                            else
-                            {
-                                tabControl.SelectedTab = tab360;
-                                await LoadIsoAsync(isoPath);
-                            }
-                            MessageBox.Show(
-                                "ISO extracted and loaded!\n\nNow select the root directory (e.g. your USB drive letter) in Extract to copy all game files to your pendrive.",
-                                "Ready for Export", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                        }));
+                        readyIso = isoPath;
+                        readyClassic = isClassic;
                     });
+
+                    // Back on the UI thread: load the ISO and wait for it to finish
+                    if (readyIso != null)
+                    {
+                        if (readyClassic)
+                        {
+                            tabControl.SelectedTab = tabClassic;
+                            await LoadClassicIsoAsync(readyIso);
+                        }
+                        else
+                        {
+                            tabControl.SelectedTab = tab360;
+                            await LoadIsoAsync(readyIso);
+                        }
+                        MessageBox.Show(
+                            "ISO extracted and loaded!\n\nNow select the root directory (e.g. your USB drive letter) in Extract to copy all game files to your pendrive.",
+                            "Ready for Export", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    }
                 }
                 catch (Exception ex)
                 {
