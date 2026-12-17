@@ -467,7 +467,7 @@ namespace XboxImageExtractor.UI
             pnlGamesTop.Controls.Add(btnLoadGameList);
             pnlGamesTop.Controls.Add(btnDownloadGame);
             pnlGamesTop.Controls.Add(btnDownloadsMenu);
-            lblGamesInfo = new Label { AutoSize = true, Margin = new Padding(3, 6, 3, 3), Text = EmptyGamesText };
+            lblGamesInfo = new Label { AutoSize = true, MaximumSize = new Size(640, 0), Margin = new Padding(3, 6, 3, 3), Text = EmptyGamesText };
             btnGamesRetry = new Button { Text = "Retry", AutoSize = true, Visible = false };
             btnGamesRetry.Click += (s, e) => _gamesRetryAction?.Invoke();
             var pnlGamesInfo = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false };
@@ -1293,8 +1293,13 @@ namespace XboxImageExtractor.UI
                 // Scrape Original Xbox second
                 failed = failed.Concat(await VimmScraper.ScrapeGamesAsync("Xbox", progress, gamesFound, ct)).Distinct().ToList();
                 
-                if (failed.Count > 0)
-                    SetGamesInfo($"Couldn't load some of the list (letters: {string.Join(", ", failed)}).", () => btnLoadGameList.PerformClick());
+                if (failed.Count > 0 && _allGames.Count == 0)
+                    SetGamesInfo("Couldn't reach Vimm's Lair. Check your connection.", () => btnLoadGameList.PerformClick());
+                else if (failed.Count > 0)
+                {
+                    string letters = failed.Count > 6 ? $"{string.Join(", ", failed.Take(6))} and {failed.Count - 6} more" : string.Join(", ", failed);
+                    SetGamesInfo($"Couldn't load some of the list (letters: {letters}).", () => btnLoadGameList.PerformClick());
+                }
                 else
                     SetGamesInfo($"Loaded {_allGames.Count} games.");
             }
