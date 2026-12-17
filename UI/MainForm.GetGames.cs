@@ -322,6 +322,12 @@ namespace XboxImageExtractor.UI
             string query = txtSearchGames.Text.Trim();
             if (query.Length < MinSearchChars) return;
             if (IsCoveredBySavedList()) { FilterGameList(); return; } // no request: filter the saved list
+            if (_browseCts != null)
+            {
+                // A Browse is loading the list; no second kind of request meanwhile. Local filtering of what is loaded still works.
+                SetGamesInfo("Loading the full list\u2026 search will use it when done.");
+                return;
+            }
 
             _searchCts?.Cancel();
             var cts = _searchCts = new CancellationTokenSource();
