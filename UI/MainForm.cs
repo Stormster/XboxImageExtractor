@@ -284,14 +284,14 @@ namespace XboxImageExtractor.UI
             // === TAB 5: GAME DOWNLOADER ===
             var tabDownloader = new TabPage("Get Games");
             
-            var lblFilter = new Label { Text = "System:", Location = new Point(20, 18), AutoSize = true };
-            cbSystemFilter = new ComboBox { Location = new Point(80, 15), Width = 120, DropDownStyle = ComboBoxStyle.DropDownList };
+            var lblFilter = new Label { Text = "System:", Margin = new Padding(3, 8, 3, 3), AutoSize = true };
+            cbSystemFilter = new ComboBox { Width = 120, DropDownStyle = ComboBoxStyle.DropDownList };
             cbSystemFilter.Items.AddRange(new object[] { "All", "Xbox 360", "Xbox" });
             cbSystemFilter.SelectedIndex = 0;
             cbSystemFilter.SelectedIndexChanged += (s, e) => FilterGameList();
             
-            var lblSearch = new Label { Text = "Search:", Location = new Point(220, 18), AutoSize = true };
-            txtSearchGames = new TextBox { Location = new Point(275, 15), Width = 250 };
+            var lblSearch = new Label { Text = "Search:", Margin = new Padding(15, 8, 3, 3), AutoSize = true };
+            txtSearchGames = new TextBox { Width = 250 };
             txtSearchGames.PlaceholderText = "Type a game name...";
             
             // Debounced live search - queries Vimm API after 500ms of no typing
@@ -348,19 +348,18 @@ namespace XboxImageExtractor.UI
                 _searchDebounceTimer.Start();
             };
             
-            btnLoadGameList = new Button { Text = "Browse full list", Location = new Point(550, 12), Width = 130, Height = 28 };
+            btnLoadGameList = new Button { Text = "Browse full list", Margin = new Padding(15, 3, 3, 3), Width = 130, Height = 28 };
             btnLoadGameList.Click += BtnLoadGameList_Click;
             
-            btnDownloadGame = new Button { Text = "Download Selected", Location = new Point(690, 12), Width = 140, Height = 28, Enabled = false };
+            btnDownloadGame = new Button { Text = "Download Selected", Width = 140, Height = 28, Enabled = false };
             btnDownloadGame.Click += BtnDownloadGame_Click;
 
             // Shows or hides the download progress panel; the count appears while a download runs
             btnDownloadsMenu = new Button 
             { 
                 Text = "Downloads", 
-                Location = new Point(850, 12), 
-                Size = new Size(110, 28), // fixed, so "Downloads (1)" fits
-                Anchor = AnchorStyles.Top | AnchorStyles.Right
+                Margin = new Padding(20, 3, 3, 3),
+                Size = new Size(110, 28) // fixed, so "Downloads (1)" fits
             };
             _tips.SetToolTip(btnDownloadsMenu, "Show or hide the download progress");
             btnDownloadsMenu.Click += (s, e) => { pnlDownloadNotification.Visible = !pnlDownloadNotification.Visible; };
@@ -442,7 +441,7 @@ namespace XboxImageExtractor.UI
             pnlDownloadNotification.Controls.Add(downloadLayout);
 
             // Controls sit in a top bar; the list fills the rest, so nothing falls off the tab
-            var pnlGamesTop = new Panel { Dock = DockStyle.Top, Height = 50 };
+            var pnlGamesTop = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, WrapContents = true };
             pnlGamesTop.Controls.Add(lblFilter);
             pnlGamesTop.Controls.Add(cbSystemFilter);
             pnlGamesTop.Controls.Add(lblSearch);
@@ -450,9 +449,6 @@ namespace XboxImageExtractor.UI
             pnlGamesTop.Controls.Add(btnLoadGameList);
             pnlGamesTop.Controls.Add(btnDownloadGame);
             pnlGamesTop.Controls.Add(btnDownloadsMenu);
-            pnlGamesTop.Resize += (s, e) => {
-                btnDownloadsMenu.Location = new Point(pnlGamesTop.ClientSize.Width - btnDownloadsMenu.Width - 5, 12);
-            };
             lblGamesInfo = new Label { AutoSize = true, Margin = new Padding(3, 6, 3, 3), Text = EmptyGamesText };
             btnGamesRetry = new Button { Text = "Retry", AutoSize = true, Visible = false };
             btnGamesRetry.Click += (s, e) => _gamesRetryAction?.Invoke();
