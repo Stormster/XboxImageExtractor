@@ -7,6 +7,12 @@ using System.Threading.Tasks;
 namespace XboxImageExtractor.Core
 {
     // One optical drive that can be picked as the burn target
+    // A burner problem the user can act on; its message is plain English and is shown as is
+    public class DiscBurnerException : Exception
+    {
+        public DiscBurnerException(string message) : base(message) { }
+    }
+
     public record RecorderInfo(string Id, string DisplayName);
 
     public class DiscBurner
@@ -96,12 +102,12 @@ namespace XboxImageExtractor.Core
                 {
                     statusReporter?.Report("Looking for a disc drive...");
                     Type discMasterType = Type.GetTypeFromProgID("IMAPI2.MsftDiscMaster2");
-                    if (discMasterType == null) throw new InvalidOperationException("Disc burning (IMAPI2) is not available on this system.");
+                    if (discMasterType == null) throw new DiscBurnerException("Disc burning (IMAPI2) is not available on this system.");
 
                     discMaster = Activator.CreateInstance(discMasterType);
                     if (discMaster.Count == 0)
                     {
-                        throw new InvalidOperationException("No optical drive that can burn discs was found.");
+                        throw new DiscBurnerException("No optical drive that can burn discs was found.");
                     }
 
                     string activeRecorderId = null;
@@ -114,7 +120,7 @@ namespace XboxImageExtractor.Core
                         }
                     }
                     if (activeRecorderId == null)
-                        throw new InvalidOperationException("The selected disc drive was not found. It may have been disconnected.");
+                        throw new DiscBurnerException("The selected disc drive was not found. It may have been disconnected.");
 
                     statusReporter?.Report("Initializing the disc drive...");
                     Type recorderType = Type.GetTypeFromProgID("IMAPI2.MsftDiscRecorder2");
@@ -165,11 +171,11 @@ namespace XboxImageExtractor.Core
             });
         }
 
-        // Throws InvalidOperationException if the disc is missing, not writable or too small
+        // Throws DiscBurnerException if the disc is missing, not writable or too small
         private static void CheckMedia(dynamic format2Data, string sourceFolder)
         {
             if (!(bool)format2Data.IsRecorderSupported(format2Data.Recorder))
-                throw new InvalidOperationException("This disc drive is not supported for burning data discs.");
+                throw new DiscBurnerException("This disc drive is not supported for burning data discs.");
 
             int state;
             bool mediaSupported;
@@ -186,20 +192,20 @@ namespace XboxImageExtractor.Core
 
             // An empty drive reports status 0 (or throws)
             if (state == 0 && !mediaSupported)
-                throw new InvalidOperationException("No disc found in the drive. Insert a blank DVD and try again.");
+                throw new DiscBurnerException("No disc found in the drive. Insert a blank DVD and try again.");
             if (!mediaSupported)
-                throw new InvalidOperationException("The disc in the drive is not supported for burning. Insert a blank DVD.");
+                throw new DiscBurnerException("The disc in the drive is not supported for burning. Insert a blank DVD.");
 
             if ((state & StateUnsupportedMask) != 0)
-                throw new InvalidOperationException("The disc in the drive cannot be written (unsupported, damaged or closed). Insert a blank DVD.");
+                throw new DiscBurnerException("The disc in the drive cannot be written (unsupported, damaged or closed). Insert a blank DVD.");
             if ((state & (StateBlank | StateAppendable | StateOverwriteOnly)) == 0)
-                throw new InvalidOperationException("The disc in the drive is not blank and cannot be appended to. Insert a blank DVD.");
+                throw new DiscBurnerException("The disc in the drive is not blank and cannot be appended to. Insert a blank DVD.");
 
             long freeBytes = (long)format2Data.FreeSectorsOnMedia * SectorSize;
             long needed = GetFolderSize(sourceFolder);
             if (needed > freeBytes)
             {
-                throw new InvalidOperationException(
+                throw new DiscBurnerException(
                     $"The folder does not fit on the disc: it needs {needed / (1024 * 1024)} MB but the disc has {freeBytes / (1024 * 1024)} MB free.");
             }
         }

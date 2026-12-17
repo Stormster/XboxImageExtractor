@@ -1504,7 +1504,7 @@ namespace XboxImageExtractor.UI
                 MessageBox.Show("Success! The game was successfully burned to an optical disc in a format intended for RGH.", "Burn Completed!", MessageBoxButtons.OK, MessageBoxIcon.Information);
 
             }
-            catch (InvalidOperationException ex)
+            catch (DiscBurnerException ex)
             {
                 // Disc problems (no disc, not blank, too small) come with a plain English message
                 MessageBox.Show(ex.Message, "Can't Burn the Disc", MessageBoxButtons.OK, MessageBoxIcon.Warning);
