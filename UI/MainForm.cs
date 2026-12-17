@@ -338,7 +338,7 @@ namespace XboxImageExtractor.UI
                 Cursor = Cursors.Hand
             };
             btnDownloadsMenu.FlatAppearance.BorderSize = 0;
-            btnDownloadsMenu.Click += (s, e) => { pnlDownloadNotification.Visible = !pnlDownloadNotification.Visible; pnlDownloadNotification.BringToFront(); };
+            btnDownloadsMenu.Click += (s, e) => { pnlDownloadNotification.Visible = !pnlDownloadNotification.Visible; };
             
             lvGames = new ListView 
             { 
@@ -358,11 +358,11 @@ namespace XboxImageExtractor.UI
             // Download notification panel (Chrome-style dropdown menu)
             pnlDownloadNotification = new Panel 
             { 
-                Size = new Size(320, 115), 
+                Height = 100,
+                Dock = DockStyle.Bottom, // sits above the status bar, outside the tab control, so it stays usable while the tabs are locked
                 BackColor = Color.FromArgb(240, 240, 240),
                 BorderStyle = BorderStyle.FixedSingle,
-                Visible = false,
-                Anchor = AnchorStyles.Top | AnchorStyles.Right
+                Visible = false
             };
             _hidePanelTimer = new System.Windows.Forms.Timer { Interval = 15000 };
             _hidePanelTimer.Tick += (s, e) =>
@@ -398,7 +398,8 @@ namespace XboxImageExtractor.UI
             // Status text on top, progress bar under it, the two buttons in a row at the bottom
             var downloadLayout = new TableLayoutPanel
             {
-                Dock = DockStyle.Fill,
+                Dock = DockStyle.Left,
+                Width = 340,
                 ColumnCount = 2,
                 RowCount = 3,
                 Padding = new Padding(6)
@@ -423,13 +424,10 @@ namespace XboxImageExtractor.UI
             tabDownloader.Controls.Add(btnLoadGameList);
             tabDownloader.Controls.Add(btnDownloadGame);
             tabDownloader.Controls.Add(btnDownloadsMenu);
-            tabDownloader.Controls.Add(pnlDownloadNotification);
             tabDownloader.Controls.Add(lvGames);
             
-            // Position notification panel strictly below the dropdown button
             tabDownloader.Resize += (s, e) => {
                 btnDownloadsMenu.Location = new Point(tabDownloader.ClientSize.Width - 60, 10);
-                pnlDownloadNotification.Location = new Point(tabDownloader.ClientSize.Width - 340, 50);
             };
             
             // Auto-load trigger
@@ -609,6 +607,7 @@ namespace XboxImageExtractor.UI
 
             // Layout
             this.Controls.Add(tabControl);
+            this.Controls.Add(pnlDownloadNotification);
             this.Controls.Add(statusStrip);
             this.Controls.Add(menuStrip);
             this.MainMenuStrip = menuStrip;
@@ -1071,6 +1070,7 @@ namespace XboxImageExtractor.UI
         private async void BtnDownloadGame_Click(object sender, EventArgs e)
         {
             if (_isDownloading) return;
+            if (_busyCount > 0 || _closeWaiting || _closeConfirmed) return; // window is locked for another job
             if (lvGames.SelectedItems.Count == 0) return;
             _isDownloading = true;
             _hidePanelTimer.Stop(); // a new download keeps its panel open
@@ -1080,7 +1080,6 @@ namespace XboxImageExtractor.UI
             string downloadPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
             
             pnlDownloadNotification.Visible = true;
-            pnlDownloadNotification.BringToFront();
             lblDownloadStatus.Text = $"Starting: {game.Title}";
             pbDownload.Value = 0;
             btnDownloadGame.Enabled = false;
