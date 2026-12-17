@@ -55,6 +55,8 @@ namespace XboxImageExtractor.UI
         private List<VimmGame> _allGames = new List<VimmGame>();
         private CancellationTokenSource _downloadCts;
         private bool _isDownloading = false;
+        private int _busyCount;     // long jobs in progress (extract, burn, format, softmod)
+        private int _criticalCount; // of those, jobs that must never be cut off (burn, format)
         private bool _gamesLoaded = false;
         private System.Windows.Forms.Timer _searchDebounceTimer;
         private CancellationTokenSource _searchCts;
@@ -543,9 +545,9 @@ namespace XboxImageExtractor.UI
                     lblExtractStatus.Text = $"Extracting ISO... {p}%";
                 });
 
+                BeginBusy(false);
                 try
                 {
-                    EnableUI(false);
                     await XboxImageExtractor.Core.MyDownloadsManager.ExtractAndLoadArchiveAsync(g.FullPath, progress, (isoPath, isClassic) =>
                     {
                         this.Invoke((Action)(async () =>
@@ -572,7 +574,7 @@ namespace XboxImageExtractor.UI
                 }
                 finally
                 {
-                    EnableUI(true);
+                    EndBusy(false);
                     pbExtract.Visible = false;
                     lblExtractStatus.Text = "Done!";
                     btnRefreshDownloads.Enabled = true;
@@ -890,63 +892,75 @@ namespace XboxImageExtractor.UI
                 return;
             }
 
-            // Decide from the drive itself: exFAT or FAT16 must be reformatted too
-            bool isFat32 = string.Equals(current.DriveFormat, "FAT32", StringComparison.OrdinalIgnoreCase);
-            if (!isFat32)
-            {
-                var askFormat = MessageBox.Show($"The USB drive {item.Describe()} is not formatted as FAT32 (required by Xbox 360).\n\nFormat it now? EVERYTHING on this drive will be PERMANENTLY ERASED!", "Format Required", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
-                if (askFormat == DialogResult.Yes)
-                {
-                    if (!IsAdministrator())
-                    {
-                        MessageBox.Show("Administrator privileges are required to format system drives directly via this application. Please restart as Administrator.", "Access Denied", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                        return;
-                    }
-
-                    // The dialog may have been open for a while: check the stick again
-                    if (!IsSameUsbDrive(item, out _))
-                    {
-                        ShowUsbDriveChanged();
-                        return;
-                    }
-
-                    var formatProgress = new Progress<ExtractionProgress>(p => currentFileNameLabel.Text = p.CurrentFileName);
-                    btnInstallSoftmod.Enabled = false;
-                    bool result = await SoftmodInstaller.FormatDriveToFat32Async(driveLetter, formatProgress);
-                    if (!result)
-                    {
-                        MessageBox.Show("Formatting failed or was interrupted by the system.", "FAT32 Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                        btnInstallSoftmod.Enabled = true;
-                        currentFileNameLabel.Text = "Idle";
-                        return;
-                    }
-                }
-                else return;
-            }
-
-            btnInstallSoftmod.Enabled = false;
-            var installProgress = new Progress<ExtractionProgress>(p => 
-            {
-                currentFileNameLabel.Text = p.CurrentFileName;
-                if (p.OverallTotalBytes > 0)
-                {
-                    overallProgress.Value = (int)((double)p.OverallExtractedBytes / p.OverallTotalBytes * 100);
-                }
-            });
+            BeginBusy(false);
             try
             {
-                await SoftmodInstaller.DownloadAndInstallAsync(driveLetter, installProgress);
-                MessageBox.Show($"RGH Softmod injection completed successfully on drive {driveLetter}!\nYou may safely remove the USB device.", "Mod Completed", MessageBoxButtons.OK, MessageBoxIcon.Information);
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show($"An error occurred while downloading or extracting mod files: {ex.Message}", "Network Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                // Decide from the drive itself: exFAT or FAT16 must be reformatted too
+                bool isFat32 = string.Equals(current.DriveFormat, "FAT32", StringComparison.OrdinalIgnoreCase);
+                if (!isFat32)
+                {
+                    var askFormat = MessageBox.Show($"The USB drive {item.Describe()} is not formatted as FAT32 (required by Xbox 360).\n\nFormat it now? EVERYTHING on this drive will be PERMANENTLY ERASED!", "Format Required", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
+                    if (askFormat == DialogResult.Yes)
+                    {
+                        if (!IsAdministrator())
+                        {
+                            MessageBox.Show("Administrator privileges are required to format system drives directly via this application. Please restart as Administrator.", "Access Denied", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                            return;
+                        }
+
+                        // The dialog may have been open for a while: check the stick again
+                        if (!IsSameUsbDrive(item, out _))
+                        {
+                            ShowUsbDriveChanged();
+                            return;
+                        }
+
+                        var formatProgress = new Progress<ExtractionProgress>(p => currentFileNameLabel.Text = p.CurrentFileName);
+                        btnInstallSoftmod.Enabled = false;
+                        bool result;
+                        BeginBusy(true);
+                        try { result = await SoftmodInstaller.FormatDriveToFat32Async(driveLetter, formatProgress); }
+                        finally { EndBusy(true); }
+                        if (!result)
+                        {
+                            MessageBox.Show("Formatting failed or was interrupted by the system.", "FAT32 Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                            btnInstallSoftmod.Enabled = true;
+                            currentFileNameLabel.Text = "Idle";
+                            return;
+                        }
+                    }
+                    else return;
+                }
+
+                btnInstallSoftmod.Enabled = false;
+                var installProgress = new Progress<ExtractionProgress>(p => 
+                {
+                    currentFileNameLabel.Text = p.CurrentFileName;
+                    if (p.OverallTotalBytes > 0)
+                    {
+                        overallProgress.Value = (int)((double)p.OverallExtractedBytes / p.OverallTotalBytes * 100);
+                    }
+                });
+                try
+                {
+                    await SoftmodInstaller.DownloadAndInstallAsync(driveLetter, installProgress);
+                    MessageBox.Show($"RGH Softmod injection completed successfully on drive {driveLetter}!\nYou may safely remove the USB device.", "Mod Completed", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                }
+                catch (Exception ex)
+                {
+                    MessageBox.Show($"An error occurred while downloading or extracting mod files: {ex.Message}", "Network Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                }
+                finally
+                {
+                    overallProgress.Value = 0;
+                    btnInstallSoftmod.Enabled = true;
+                    currentFileNameLabel.Text = "Idle";
+                }
             }
             finally
             {
-                overallProgress.Value = 0;
                 btnInstallSoftmod.Enabled = true;
-                currentFileNameLabel.Text = "Idle";
+                EndBusy(false);
             }
         }
 
@@ -1211,6 +1225,7 @@ namespace XboxImageExtractor.UI
 
             string tempPath = Path.Combine(Path.GetTempPath(), "XboxImageExtractorBurn_" + Guid.NewGuid().ToString());
             
+            BeginBusy(true);
             try
             {
                 Directory.CreateDirectory(tempPath);
@@ -1238,7 +1253,7 @@ namespace XboxImageExtractor.UI
                 try { Directory.Delete(tempPath, true); } catch { } 
                 currentFileNameLabel.Text = "Idle";
                 ResetProgressBars();
-                EnableUI(true);
+                EndBusy(true);
             }
         }
 
@@ -1253,6 +1268,7 @@ namespace XboxImageExtractor.UI
                 
                 if (fbd.ShowDialog() == DialogResult.OK)
                 {
+                    BeginBusy(false);
                     try
                     {
                         var timer = Stopwatch.StartNew();
@@ -1282,7 +1298,7 @@ namespace XboxImageExtractor.UI
                     }
                     finally
                     {
-                        EnableUI(true);
+                        EndBusy(false);
                         ResetProgressBars();
                     }
                 }
@@ -1309,7 +1325,6 @@ namespace XboxImageExtractor.UI
 
         private async Task ExecuteActionWithProgressAsync(GdfxEntry entry, string dest, string statusInit, Func<GdfxExtractor, GdfxEntry, string, IProgress<ExtractionProgress>, Task> action)
         {
-            EnableUI(false);
             currentFileNameLabel.Text = statusInit;
 
             var progressIndicator = new Progress<ExtractionProgress>(p => 
@@ -1337,9 +1352,43 @@ namespace XboxImageExtractor.UI
             overallLabelText.Text = "Total Progress: 0%";
         }
 
+        private void BeginBusy(bool critical)
+        {
+            _busyCount++;
+            if (critical) _criticalCount++;
+            EnableUI(false);
+        }
+
+        private void EndBusy(bool critical)
+        {
+            if (_busyCount > 0) _busyCount--;
+            if (critical && _criticalCount > 0) _criticalCount--;
+            EnableUI(true);
+        }
+
+        protected override void OnFormClosing(FormClosingEventArgs e)
+        {
+            if (_criticalCount > 0)
+            {
+                e.Cancel = true;
+                MessageBox.Show("A burn or format is still running. Closing now could damage the disc or the drive. Please wait until it finishes.", "Operation In Progress", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+            else if (_busyCount > 0 || _isDownloading)
+            {
+                var answer = MessageBox.Show("An extraction or download is still running. Cancel it and close?", "Operation In Progress", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
+                if (answer != DialogResult.Yes)
+                    e.Cancel = true;
+                else
+                    _downloadCts?.Cancel();
+            }
+            base.OnFormClosing(e);
+        }
+
         private void EnableUI(bool enable)
         {
+            if (enable && _busyCount > 0) return; // another long job is still running
             menuStrip.Enabled = enable;
+            tabControl.Enabled = enable;
             treeView.Enabled = enable;
             listView.Enabled = enable;
             this.UseWaitCursor = !enable;
